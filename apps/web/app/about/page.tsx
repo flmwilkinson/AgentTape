@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { api } from "@/lib/api-client";
+import { CONTACT_URL, SITE_OWNER, SITE_OWNER_GITHUB } from "@/lib/site";
 
 // SEO landing page. The methodology page is the journalist screenshot;
 // this is the page Google sends searchers to. Title + description +
@@ -301,6 +302,37 @@ export default async function AboutPage() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section>
+        <h2 className="editorial text-3xl font-semibold leading-tight md:text-4xl">
+          Who runs AgentTape
+        </h2>
+        <p className="mt-4 max-w-2xl text-base text-muted-foreground">
+          AgentTape is built and run by{" "}
+          <a
+            href={SITE_OWNER_GITHUB}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary hover:underline"
+          >
+            {SITE_OWNER}
+          </a>
+          , who also writes the{" "}
+          <Link href="/articles" className="text-primary hover:underline">
+            articles
+          </Link>
+          . Questions, corrections or an agent we&apos;ve missed?{" "}
+          <a
+            href={CONTACT_URL}
+            target="_blank"
+            rel="noreferrer"
+            className="text-primary hover:underline"
+          >
+            Start a discussion on GitHub
+          </a>
+          .
+        </p>
       </section>
 
       <hr className="border-border" />

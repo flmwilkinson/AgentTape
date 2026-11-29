@@ -303,7 +303,8 @@ export const api = {
     sort?: "score" | "discovered" | "name";
     limit?: number;
     offset?: number;
-  } = {}) => apiFetch<Page<AgentSummary>>("/agents", { searchParams: params, cache: "no-store" }),
+  } = {}, opts: { timeoutMs?: number } = {}) =>
+    apiFetch<Page<AgentSummary>>("/agents", { searchParams: params, cache: "no-store", ...opts }),
 
   getAgent: (slug: string) =>
     apiFetch<AgentDetail>(`/agents/${slug}`, { cache: "no-store" }),

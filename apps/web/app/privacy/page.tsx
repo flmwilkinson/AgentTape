@@ -1,5 +1,6 @@
 import Link from "next/link";
 import type { Metadata } from "next";
+import { CONTACT_URL, SITE_OWNER } from "@/lib/site";
 
 // Privacy policy. Required by Google's publisher policies once AdSense
 // is on the site (third-party ad cookies + how to opt out), and kept
@@ -8,7 +9,6 @@ import type { Metadata } from "next";
 // relevant section and LAST_UPDATED.
 
 const LAST_UPDATED = "29 November 2026";
-const CONTACT_URL = "https://github.com/flmwilkinson/AgentTape/discussions";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
@@ -61,8 +61,8 @@ export default function PrivacyPage() {
       </h1>
       <p className="mt-4 max-w-2xl text-base text-muted-foreground">
         AgentTape (agenttape.com) is a free, public index of AI agents and
-        foundation models. There are no accounts and nothing to sign up for.
-        This page explains the little we store, and how advertising on the
+        foundation models, run by {SITE_OWNER}. There are no accounts and
+        nothing to sign up for. This page explains the little we store, and how advertising on the
         site uses cookies.
       </p>
 

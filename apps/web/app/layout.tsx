@@ -10,6 +10,7 @@ import { NavMobile } from "@/components/nav-mobile";
 import { NavMobileTop } from "@/components/nav-mobile-top";
 import { SiteFooter } from "@/components/site-footer";
 import { ToastHost } from "@/components/toast-host";
+import { SITE_OWNER, SITE_OWNER_GITHUB } from "@/lib/site";
 import "./globals.css";
 
 const sans = Inter({
@@ -119,6 +120,11 @@ const ORG_JSON_LD = {
       description:
         "Live, autonomously-populated index of every public AI agent and foundation model.",
       sameAs: ["https://github.com/flmwilkinson/AgentTape"],
+      founder: {
+        "@type": "Person",
+        name: SITE_OWNER,
+        url: SITE_OWNER_GITHUB,
+      },
     },
     {
       "@type": "WebSite",

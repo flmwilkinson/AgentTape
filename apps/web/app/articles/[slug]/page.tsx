@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { BackLink } from "@/components/back-link";
 import { ARTICLES, ARTICLE_BY_SLUG } from "@/lib/articles";
+import { SITE_OWNER, SITE_OWNER_GITHUB } from "@/lib/site";
 
 export function generateStaticParams() {
   // Skip articles whose canonical URL lives elsewhere — pre-rendering
@@ -58,7 +59,11 @@ export default async function ArticlePage({
     description: a.description,
     datePublished: a.published_at,
     author: a.author
-      ? { "@type": "Person", name: a.author }
+      ? {
+          "@type": "Person",
+          name: a.author,
+          ...(a.author === SITE_OWNER ? { url: SITE_OWNER_GITHUB } : {}),
+        }
       : { "@type": "Organization", name: "AgentTape" },
     publisher: { "@type": "Organization", name: "AgentTape" },
     keywords: a.keywords.join(", "),
@@ -81,6 +86,7 @@ export default async function ArticlePage({
             month: "short",
             day: "numeric",
           })}
+          {a.author && <> · By {a.author}</>}
         </div>
         <h1 className="editorial mt-2 text-4xl font-semibold leading-tight md:text-5xl md:leading-[1.05]">
           {a.title}

@@ -4,6 +4,7 @@ import { Download, ExternalLink, Github } from "lucide-react";
 import type { Metadata } from "next";
 import { api, ApiError } from "@/lib/api-client";
 import { formatScore, relativeTime } from "@/lib/format";
+import { agentHasRealSignals } from "@/lib/indexable";
 import { AgentBadgeSnippet } from "@/components/agent-badge-snippet";
 import { AgentLiveHeader } from "@/components/agent-live-header";
 import { BackLink } from "@/components/back-link";
@@ -88,6 +89,10 @@ export async function generateMetadata(
         description,
         images: [`/api/og/agent/${a.slug}`],
       },
+      // No real signals yet → keep it out of search (see lib/indexable.ts).
+      ...(agentHasRealSignals(a.score)
+        ? {}
+        : { robots: { index: false, follow: true } }),
     };
   } catch {
     return { title: slug };

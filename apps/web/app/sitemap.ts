@@ -1,16 +1,22 @@
 import type { MetadataRoute } from "next";
 import { api, type AgentSummary } from "@/lib/api-client";
 import { ARTICLES } from "@/lib/articles";
+import { agentHasRealSignals } from "@/lib/indexable";
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://agenttape.com";
 
-// next.js sitemap. Includes every static surface plus every admitted
-// agent + every index. Capped at 50K URLs by spec; we're nowhere near
+// next.js sitemap. Includes every static surface, every index, and
+// every admitted agent that has real data (see lib/indexable.ts). Capped at 50K URLs by spec; we're nowhere near
 // that.
 
 // Without this the sitemap would be built once at deploy and never
 // pick up newly admitted agents until the next deploy.
 export const revalidate = 3600;
+
+// The hourly regeneration pages through ~35 agent-list calls of ~4s
+// each; give it room (60s is within every Vercel plan's limit). If it
+// still runs out, ISR keeps serving the previous sitemap.
+export const maxDuration = 60;
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
@@ -55,12 +61,23 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // API unavailable at build time — ship the sitemap without index pages.
   }
 
-  // Agents — every admitted agent gets its own URL. The API caps a page
-  // at 100, so page through the rest in small batches: Search Console
-  // shows agent pages are where nearly all search traffic lands, and
-  // agents outside the top 100 were only discoverable via internal
-  // links. Batches of 5 keep the burst off the API; a failed page is
-  // skipped rather than failing the whole sitemap.
+  // Agents — every admitted agent with real data gets its own URL;
+  // agents with no signals yet are left out (and noindexed on their
+  // page), see lib/indexable.ts. The API caps a page at 100, so page
+  // through the rest in batches of 5 to keep the burst off the API:
+  // Search Console shows agent pages are where nearly all search traffic
+  // lands, and agents outside the top 100 were only discoverable via
+  // internal links.
+  //
+  // A partial list must never replace a complete one. Each page takes
+  // ~4s, and five at once regularly crossed the 8s SSR timeout; the old
+  // code skipped any page that failed, so the hourly regeneration
+  // silently dropped random chunks (at one point ranks 101-1000, the
+  // best agents after the top 100). Now each call gets 25s, and at
+  // runtime any failure throws so ISR keeps serving the last complete
+  // sitemap. At build, apiFetch already retries with a longer timeout;
+  // a page that still fails is skipped rather than failing the deploy.
+  const BUILD = process.env.NEXT_PHASE === "phase-production-build";
   const PAGE = 100;
   const MAX_PAGES = 50; // 5,000 agents; the sitemap spec allows 50K URLs.
   const toUrl = (a: AgentSummary): MetadataRoute.Sitemap[number] => ({
@@ -69,24 +86,34 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     changeFrequency: "daily",
     priority: 0.6,
   });
+  const keep = (items: AgentSummary[]) =>
+    items.filter((a) => agentHasRealSignals(a.score)).map(toUrl);
+  const listPage = (offset: number) =>
+    api.listAgents(
+      { limit: PAGE, offset, sort: "score" },
+      { timeoutMs: BUILD ? undefined : 25_000 },
+    );
   let agentUrls: MetadataRoute.Sitemap = [];
   try {
-    const first = await api.listAgents({ limit: PAGE, sort: "score" });
-    agentUrls = first.items.map(toUrl);
+    const first = await listPage(0);
+    agentUrls = keep(first.items);
     const pages = Math.min(Math.ceil(first.total / PAGE), MAX_PAGES);
     for (let start = 1; start < pages; start += 5) {
       const batch = await Promise.all(
         Array.from({ length: Math.min(5, pages - start) }, (_, i) =>
-          api
-            .listAgents({ limit: PAGE, offset: (start + i) * PAGE, sort: "score" })
+          listPage((start + i) * PAGE)
             .then((r) => r.items)
-            .catch(() => [] as AgentSummary[]),
+            .catch((e) => {
+              if (!BUILD) throw e;
+              return [] as AgentSummary[];
+            }),
         ),
       );
-      agentUrls.push(...batch.flat().map(toUrl));
+      agentUrls.push(...keep(batch.flat()));
     }
-  } catch {
-    // Same fallback — sitemap stays valid even when API is unreachable.
+  } catch (e) {
+    if (!BUILD) throw e;
+    // At build: ship the sitemap without agents rather than fail the deploy.
   }
 
   // Articles — long-form SEO content. Each gets a dedicated URL with

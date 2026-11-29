@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { SITE_OWNER } from "@/lib/site";
 
 // Articles registry.
 //
@@ -116,7 +117,9 @@ const bySlug = new Map<string, Article>();
 for (const key of ctx.keys()) {
   const { default: Body, meta } = ctx(key) as MdxModule;
   if (bySlug.has(meta.slug)) continue;
-  bySlug.set(meta.slug, { ...meta, body: <Body /> });
+  // Written articles carry the site owner's byline unless the .mdx says
+  // otherwise. (The auto-generated weekly recap stays "AgentTape".)
+  bySlug.set(meta.slug, { ...meta, author: meta.author ?? SITE_OWNER, body: <Body /> });
 }
 // Newest first; tie-break by slug so build output is deterministic.
 const mdxArticles: Article[] = [...bySlug.values()].sort((a, b) => {
