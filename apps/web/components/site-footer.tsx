@@ -34,6 +34,7 @@ const READING: FooterColumn = {
     { href: "/articles", label: "Articles" },
     { href: "/methodology", label: "Methodology" },
     { href: "/about", label: "About" },
+    { href: "/privacy", label: "Privacy" },
   ],
 };
 
