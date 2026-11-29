@@ -30,7 +30,54 @@ const API_BASE =
 const SSR_TIMEOUT_MS = 8000;
 const CLIENT_TIMEOUT_MS = 2000;
 function defaultTimeout(): number {
-  return typeof window === "undefined" ? SSR_TIMEOUT_MS : CLIENT_TIMEOUT_MS;
+  if (typeof window !== "undefined") return CLIENT_TIMEOUT_MS;
+  return isBuild() ? BUILD_TIMEOUT_MS : SSR_TIMEOUT_MS;
+}
+
+// Build time (`next build` prerendering the static / ISR pages) is a
+// third context, with the opposite trade-off to SSR: nobody is
+// waiting, but one failed call fails the whole deploy. The 8s SSR cap
+// kept doing exactly that: the build renders ~30 pages in parallel,
+// the burst of calls slows the API (/agents takes ~4s on its own),
+// one call crosses 8s, the page rethrows and Vercel aborts the deploy.
+// So during the build only: a longer timeout, a few retries on
+// transient failures, and a cap on concurrent calls per build worker
+// so the build doesn't swamp the API that's also serving live traffic.
+// next.config.ts raises staticPageGenerationTimeout to leave room.
+const BUILD_TIMEOUT_MS = 30_000;
+const BUILD_ATTEMPTS = 3;
+const BUILD_MAX_IN_FLIGHT = 4;
+function isBuild(): boolean {
+  return (
+    typeof window === "undefined" &&
+    process.env.NEXT_PHASE === "phase-production-build"
+  );
+}
+
+let buildInFlight = 0;
+const buildQueue: Array<() => void> = [];
+async function withBuildSlot<T>(fn: () => Promise<T>): Promise<T> {
+  if (buildInFlight < BUILD_MAX_IN_FLIGHT) buildInFlight++;
+  // Released slots are handed straight to the next waiter (the count
+  // stays put), so a new caller can't jump in between and exceed the cap.
+  else await new Promise<void>((resolve) => buildQueue.push(resolve));
+  try {
+    return await fn();
+  } finally {
+    const next = buildQueue.shift();
+    if (next) next();
+    else buildInFlight--;
+  }
+}
+
+// Worth retrying: our own timeout, network failures, 5xx and 429.
+// Not a 404 / 4xx — those are real answers.
+function isTransient(e: unknown): boolean {
+  if (e instanceof ApiError) return e.status >= 500 || e.status === 429;
+  return (
+    e instanceof TypeError ||
+    (e instanceof Error && (e.name === "TimeoutError" || e.name === "AbortError"))
+  );
 }
 
 // Typed error so callers can distinguish a real 404 (resource gone)
@@ -70,36 +117,51 @@ export async function apiFetch<T>(
     if (s) url += `?${s}`;
   }
 
-  // Respect a caller-supplied AbortSignal (e.g. React Query) but
-  // also bound the call ourselves so a hung backend can't blank the
-  // page for 30s. AbortSignal.timeout produces a one-shot signal we
-  // merge with whatever the caller already passed.
-  const timeoutSignal = AbortSignal.timeout(timeoutMs);
-  const signal = rest.signal
-    ? AbortSignal.any([rest.signal, timeoutSignal])
-    : timeoutSignal;
+  const attempt = async (): Promise<T> => {
+    // Respect a caller-supplied AbortSignal (e.g. React Query) but
+    // also bound the call ourselves so a hung backend can't blank the
+    // page for 30s. AbortSignal.timeout produces a one-shot signal we
+    // merge with whatever the caller already passed. Created per
+    // attempt, so time spent queued for a build slot doesn't count.
+    const timeoutSignal = AbortSignal.timeout(timeoutMs);
+    const signal = rest.signal
+      ? AbortSignal.any([rest.signal, timeoutSignal])
+      : timeoutSignal;
 
-  // `cache` only applies in the browser. On the server, a no-store
-  // fetch silently opts the whole route out of ISR: Next renders it
-  // on every request and ignores the page's `export const revalidate`.
-  // That's what had every agent/index/home page SSR'ing per hit and
-  // burning Vercel CPU. Dropping it server-side lets each route's
-  // `revalidate` export decide freshness, which is what the pages
-  // were written to expect.
-  const res = await fetch(url, {
-    ...rest,
-    ...(typeof window === "undefined" ? {} : { cache }),
-    signal,
-    headers: {
-      Accept: "application/json",
-      ...(rest.headers ?? {}),
-    },
-  });
-  if (!res.ok) {
-    const detail = await res.text().catch(() => "");
-    throw new ApiError(res.status, detail, path);
+    // `cache` only applies in the browser. On the server, a no-store
+    // fetch silently opts the whole route out of ISR: Next renders it
+    // on every request and ignores the page's `export const revalidate`.
+    // That's what had every agent/index/home page SSR'ing per hit and
+    // burning Vercel CPU. Dropping it server-side lets each route's
+    // `revalidate` export decide freshness, which is what the pages
+    // were written to expect.
+    const res = await fetch(url, {
+      ...rest,
+      ...(typeof window === "undefined" ? {} : { cache }),
+      signal,
+      headers: {
+        Accept: "application/json",
+        ...(rest.headers ?? {}),
+      },
+    });
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      throw new ApiError(res.status, detail, path);
+    }
+    return (await res.json()) as T;
+  };
+
+  if (!isBuild()) return attempt();
+
+  for (let n = 1; ; n++) {
+    try {
+      return await withBuildSlot(attempt);
+    } catch (e) {
+      if (n >= BUILD_ATTEMPTS || !isTransient(e) || rest.signal?.aborted) throw e;
+      console.warn(`[api] build fetch ${path} failed (${String(e)}), retry ${n}/${BUILD_ATTEMPTS - 1}`);
+      await new Promise((r) => setTimeout(r, 1000 * n));
+    }
   }
-  return (await res.json()) as T;
 }
 
 // ---------------------------------------------------------- shared shapes

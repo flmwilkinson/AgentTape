@@ -15,6 +15,10 @@ const nextConfig: NextConfig = {
   // role MDX plays here is "import an .mdx article body as a React
   // component" — but the extension still has to be allowed.
   pageExtensions: ["ts", "tsx", "mdx"],
+  // Per-page budget while prerendering at build (default 60s). Build-time
+  // API calls get a 30s timeout and retries (lib/api-client.ts), so a
+  // slow API mid-deploy needs more headroom than the default.
+  staticPageGenerationTimeout: 180,
 };
 
 export default withMDX(nextConfig);
