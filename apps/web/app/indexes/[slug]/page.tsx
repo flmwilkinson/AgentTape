@@ -17,18 +17,14 @@ import { WatchToggle } from "@/components/watch-toggle";
 // outage when Hetzner blips.
 export const revalidate = 300;
 
-// Pre-build the known indexes at deploy time so first-hit navigation
-// is instant. There are only ~6 of them, so the cost is negligible
-// and the user-visible win is large: clicking from /indexes into
-// CODE-25 used to do a full SSR, now it serves the pre-built HTML.
+// Render on first visit, then ISR-cache (same reasoning as
+// agents/[slug]). These used to be pre-built at deploy, but the page
+// rethrows on API timeouts (by design, so ISR keeps the last good
+// copy), and at build time there is no good copy: one slow response
+// during the build's burst of API calls failed the whole deploy.
+// Only the first hit per index after a deploy pays for an SSR.
 export async function generateStaticParams() {
-  try {
-    const indexes = await api.listIndexes();
-    return indexes.map((i) => ({ slug: i.slug }));
-  } catch {
-    // Build fails open — Next will SSR on demand instead.
-    return [];
-  }
+  return [];
 }
 
 export async function generateMetadata({

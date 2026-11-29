@@ -202,8 +202,14 @@ const SECTORS: SectorDef[] = [
 
 const BY_SLUG = Object.fromEntries(SECTORS.map((s) => [s.slug, s]));
 
+// Render on first visit, then ISR-cache (same reasoning as
+// agents/[slug]). Pre-rendering these at build fired their API calls
+// alongside every other route's; one timed out under the burst, the
+// page rethrew (by design, so ISR keeps the last good copy) and the
+// whole deploy failed. Deploys shouldn't depend on the API being up.
+// Unknown slugs still 404 via the BY_SLUG check in the page.
 export function generateStaticParams() {
-  return SECTORS.map((s) => ({ slug: s.slug }));
+  return [];
 }
 
 export async function generateMetadata({
