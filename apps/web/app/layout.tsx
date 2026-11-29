@@ -32,6 +32,10 @@ const mono = JetBrains_Mono({
   display: "swap",
 });
 
+// Google AdSense publisher ID. Also referenced by public/ads.txt
+// (which drops the "ca-" prefix) — keep the two in sync.
+const ADSENSE_CLIENT = "ca-pub-3174924776119822";
+
 // Site-wide metadata. The default title is what the browser tab
 // shows on the homepage and any page that doesn't set its own; the
 // template prefixes nested page titles with the page name. Both feed
@@ -92,6 +96,10 @@ export const metadata: Metadata = {
       "max-video-preview": -1,
     },
   },
+  // AdSense site-ownership meta tag (backup to the script + ads.txt).
+  other: {
+    "google-adsense-account": ADSENSE_CLIENT,
+  },
 };
 
 // Organization + WebSite structured data. Tells Google that the
@@ -140,6 +148,17 @@ export default function RootLayout({
       suppressHydrationWarning
       className={`${sans.variable} ${serif.variable} ${mono.variable}`}
     >
+      <head>
+        {/* Google AdSense. A plain <script> rather than next/script so it
+            lands in the server-rendered <head> on every page (AdSense's
+            site verification reads the raw HTML) and without the
+            data-nscript attribute AdSense warns about. */}
+        <script
+          async
+          src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADSENSE_CLIENT}`}
+          crossOrigin="anonymous"
+        />
+      </head>
       <body className="min-h-screen bg-background text-foreground antialiased">
         <script
           type="application/ld+json"
