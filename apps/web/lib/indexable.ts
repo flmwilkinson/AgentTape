@@ -1,17 +1,82 @@
-import type { ScoreEnvelope } from "@/lib/api-client";
+import type { AgentSummary, ScoreEnvelope } from "@/lib/api-client";
 
-// Is an agent page worth showing to search engines? Only once the scorer
-// has real data for it: an adoption reading or a momentum value.
+// Which agent pages we ask search engines to index.
 //
-// Without either, the page is just the repo's one-line blurb, near-zero
-// scores and "awaiting first reading" placeholders: automatically
-// generated with nothing added, which Google's AdSense and search
-// policies treat as low-value content. In Nov 2026 that was 381 of 3,450
-// agents, all ranked below ~2,000. Those pages stay up and linked for
-// visitors, but get noindex and stay out of the sitemap; they come back
-// on their own once signals arrive.
+// Agent pages are generated from data, thousands of them, and Google's
+// AdSense and search policies treat automatically generated pages with
+// little on them as low-value content. In Dec 2026, 3,201 agent pages
+// were indexed (99% of the sitemap), most of them small repos whose
+// page was one GitHub sentence plus near-default scores. Only pages
+// with enough data to be worth landing on are indexed now. The others
+// stay up and linked for visitors, with noindex and out of the sitemap;
+// they come back on their own as their scores rise.
+//
+// The same rule drives the page's robots tag (app/agents/[slug]) and
+// the sitemap (app/sitemap.ts), so the two always agree.
+
+type IndexCandidate = Pick<AgentSummary, "slug" | "name" | "entity_kind" | "facts" | "score">;
+
+// Minimum AgentScore to be indexed. Applications below 25 (about rank
+// 970 of 2,600 with data) are mostly repos with under ~100 stars, flat
+// momentum and default quality. Foundation-model pages carry a facts
+// table (pricing, context, benchmarks), so the bar is lower; below 15
+// they're mostly retired or obscure models with no quality data.
+const MIN_SCORE_APPLICATION = 25;
+const MIN_SCORE_FOUNDATION_MODEL = 15;
+
+// Has the scorer got real data for this agent at all: an adoption
+// reading or a momentum value? Without either, the page is only the
+// repo's blurb, near-zero scores and empty placeholders.
 export function agentHasRealSignals(
   score: ScoreEnvelope | null | undefined,
 ): boolean {
   return !!score && ((score.adoption ?? 0) > 0 || score.momentum != null);
+}
+
+// OpenRouter lists some models several times: a "(free)" tier, a
+// "(batch)" tier, a "(Fast)" routing tier. When the main model has its
+// own page these are near-duplicates of it. Returns the main model's
+// slug, or null if this isn't such a variant.
+//
+// Keyed on the bracketed name suffix, not the slug alone: "xAI: Grok 4
+// Fast" is a distinct model, "Anthropic: Claude Opus 4.6 (Fast)" is a
+// faster route to Opus 4.6. Some models only exist as "(free)"; those
+// have no main page and stay indexable (see agentIsIndexable).
+export function variantBaseSlug(
+  a: Pick<AgentSummary, "slug" | "name" | "entity_kind">,
+): string | null {
+  if (a.entity_kind !== "foundation_model") return null;
+  const m = /\((free|batch|fast)\)\s*$/i.exec(a.name);
+  if (!m) return null;
+  const suffix = `-${m[1].toLowerCase()}`;
+  return a.slug.endsWith(suffix) ? a.slug.slice(0, -suffix.length) : null;
+}
+
+// "…-latest" models (OpenRouter ids starting with "~") are aliases
+// that always point at the newest model in a family, so their page
+// duplicates whichever model that currently is.
+export function isModelAlias(
+  a: Pick<AgentSummary, "slug" | "entity_kind" | "facts">,
+): boolean {
+  if (a.entity_kind !== "foundation_model") return false;
+  const id = a.facts?.openrouter_id;
+  return a.slug.endsWith("-latest") || (typeof id === "string" && id.startsWith("~"));
+}
+
+// The full rule. `hasPage` says whether a slug is an admitted agent;
+// it's only consulted for variants (see variantBaseSlug).
+export function agentIsIndexable(
+  a: IndexCandidate,
+  hasPage: (slug: string) => boolean,
+): boolean {
+  if (!agentHasRealSignals(a.score)) return false;
+  const min =
+    a.entity_kind === "foundation_model"
+      ? MIN_SCORE_FOUNDATION_MODEL
+      : MIN_SCORE_APPLICATION;
+  if ((a.score?.agent_score ?? 0) < min) return false;
+  if (isModelAlias(a)) return false;
+  const base = variantBaseSlug(a);
+  if (base && hasPage(base)) return false;
+  return true;
 }

@@ -371,7 +371,13 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
       </div>
 
       <div className="px-2 py-3">
-        {points.length < 2 ? (
+        {history === undefined ? (
+          // History loads in the browser. Until it arrives (and in the
+          // server-rendered HTML) hold the chart's space rather than
+          // claiming there's no history, which every agent page used
+          // to say before the chart filled in.
+          <div className="h-[300px]" aria-hidden />
+        ) : points.length < 2 ? (
           <div className="px-4 py-12 text-center text-xs text-muted-foreground">
             Not enough score history in this window yet — try a wider one.
           </div>
@@ -490,10 +496,10 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
                   <div className="border-t border-border bg-subtle/30 px-4 py-3 text-sm">
                     {r.contributing.length === 0 ? (
                       <p className="text-muted-foreground">
-                        No signals on file for this pillar yet — it
-                        contributes 0 to the headline. The headline is
-                        a flat weighted sum, so a missing pillar costs
-                        its full weight (no redistribution).
+                        No signals on file for this pillar yet.
+                        {r.score == null
+                          ? " It adds nothing to the AgentScore until one arrives."
+                          : null}
                       </p>
                     ) : (
                       <>
@@ -558,28 +564,37 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
                         </p>
                       </>
                     )}
-                    {r.missing.length > 0 && (
-                      <p className="mt-3 text-[11px] text-muted-foreground">
-                        <span className="font-mono uppercase tracking-wider text-foreground/70">
-                          Awaiting first reading
-                        </span>{" "}
-                        — these signals apply to this agent and will be
-                        ingested on the next tier tick:{" "}
-                        {r.missing.map((s) => SOURCE_LABELS[s] ?? s).join(", ")}
-                      </p>
-                    )}
-                    {r.not_applicable.length > 0 && (
-                      <p className="mt-2 text-[11px] text-muted-foreground/70">
-                        <span className="font-mono uppercase tracking-wider">
-                          Not applicable
-                        </span>{" "}
-                        — this agent doesn't have the prerequisite (no
-                        GitHub repo, no HF mirror, etc.) for these
-                        signals to ever apply:{" "}
-                        {r.not_applicable
-                          .map((s) => SOURCE_LABELS[s] ?? s)
-                          .join(", ")}
-                      </p>
+                    {/* Signals with no data, folded away. Listed in
+                        full and open by default, these two paragraphs
+                        were the same wording on every agent page and
+                        most of what a reader saw on a thinly-covered
+                        one. */}
+                    {r.missing.length + r.not_applicable.length > 0 && (
+                      <details className="mt-3 text-[11px] text-muted-foreground">
+                        <summary className="cursor-pointer select-none hover:text-foreground">
+                          {r.missing.length + r.not_applicable.length} other{" "}
+                          {r.missing.length + r.not_applicable.length === 1
+                            ? "signal"
+                            : "signals"}{" "}
+                          with no data
+                        </summary>
+                        {r.missing.length > 0 && (
+                          <p className="mt-2">
+                            <span className="text-foreground/70">No reading yet:</span>{" "}
+                            {r.missing.map((s) => SOURCE_LABELS[s] ?? s).join(", ")}
+                          </p>
+                        )}
+                        {r.not_applicable.length > 0 && (
+                          <p className="mt-1">
+                            <span className="text-foreground/70">
+                              Doesn&apos;t apply to this agent:
+                            </span>{" "}
+                            {r.not_applicable
+                              .map((s) => SOURCE_LABELS[s] ?? s)
+                              .join(", ")}
+                          </p>
+                        )}
+                      </details>
                     )}
                   </div>
                 )}

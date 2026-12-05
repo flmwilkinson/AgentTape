@@ -278,6 +278,38 @@ async def test_movers_returns_list(client, seed):
     assert isinstance(r.json(), list)
 
 
+async def test_movers_skip_first_readings(client, session, settings_with_db):
+    """A move up from 0 is an agent's first reading, not a climb."""
+    from sqlalchemy import text
+
+    async def score_at(aid, value, hours_ago):
+        await session.execute(
+            text(
+                """
+                INSERT INTO scores (id, agent_id, computed_at, agent_score, adoption,
+                                    quality, momentum, community, manipulation_resistance)
+                VALUES (gen_random_uuid(), :id, now() - make_interval(hours => :h),
+                        :a, :a, NULL, :a, :a, 1.0)
+                """
+            ),
+            {"id": aid, "a": value, "h": hours_ago},
+        )
+
+    new = await _make_agent(session, "first-reading-agent")
+    mover = await _make_agent(session, "real-mover-agent")
+    await score_at(new, 0.0, 3)
+    await score_at(new, 45.0, 1)
+    await score_at(mover, 20.0, 3)
+    await score_at(mover, 30.0, 1)
+    await session.commit()
+
+    r = await client.get("/movers", params={"window": "1d"})
+    assert r.status_code == 200
+    by_slug = {m["agent"]["slug"]: m for m in r.json()}
+    assert "first-reading-agent" not in by_slug
+    assert by_slug["real-mover-agent"]["delta"] == pytest.approx(10.0)
+
+
 async def test_events_endpoint_returns_paginated(client, seed):
     r = await client.get("/events", params={"limit": 5})
     assert r.status_code == 200

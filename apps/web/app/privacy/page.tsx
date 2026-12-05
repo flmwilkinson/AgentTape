@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import { CONTACT_URL, SITE_OWNER } from "@/lib/site";
+import { Bullets, Code, Ext, H2, P, PolicyHeader } from "@/components/policy-prose";
+import { CONTACT_EMAIL, CONTACT_URL, SITE_OWNER } from "@/lib/site";
 
 // Privacy policy. Required by Google's publisher policies once AdSense
 // is on the site (third-party ad cookies + how to opt out), and kept
@@ -8,7 +9,7 @@ import { CONTACT_URL, SITE_OWNER } from "@/lib/site";
 // localStorage key, an analytics tool or an ad partner, update the
 // relevant section and LAST_UPDATED.
 
-const LAST_UPDATED = "29 November 2026";
+const LAST_UPDATED = "5 December 2026";
 
 export const metadata: Metadata = {
   title: "Privacy policy",
@@ -17,54 +18,15 @@ export const metadata: Metadata = {
   alternates: { canonical: "/privacy" },
 };
 
-function H2({ children }: { children: React.ReactNode }) {
-  return (
-    <h2 className="editorial mt-10 text-xl font-semibold leading-snug">
-      {children}
-    </h2>
-  );
-}
-
-function P({ children }: { children: React.ReactNode }) {
-  return <p className="mt-3 text-sm leading-relaxed text-foreground/85">{children}</p>;
-}
-
-function Ext({ href, children }: { href: string; children: React.ReactNode }) {
-  return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      className="underline underline-offset-2 hover:text-foreground"
-    >
-      {children}
-    </a>
-  );
-}
-
-function Code({ children }: { children: React.ReactNode }) {
-  return (
-    <code className="font-mono text-xs bg-muted px-1.5 py-0.5 rounded">
-      {children}
-    </code>
-  );
-}
-
 export default function PrivacyPage() {
   return (
     <article className="container py-12 md:py-16 max-w-3xl">
-      <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-        Privacy · last updated {LAST_UPDATED}
-      </div>
-      <h1 className="editorial mt-3 text-3xl font-semibold leading-tight md:text-4xl">
-        Privacy policy
-      </h1>
-      <p className="mt-4 max-w-2xl text-base text-muted-foreground">
+      <PolicyHeader kicker={`Privacy · last updated ${LAST_UPDATED}`} title="Privacy policy">
         AgentTape (agenttape.com) is a free, public index of AI agents and
         foundation models, run by {SITE_OWNER}. There are no accounts and
         nothing to sign up for. This page explains the little we store, and how advertising on the
         site uses cookies.
-      </p>
+      </PolicyHeader>
 
       <H2>What we don&apos;t collect</H2>
       <P>
@@ -73,7 +35,7 @@ export default function PrivacyPage() {
       </P>
 
       <H2>What&apos;s stored in your browser</H2>
-      <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-foreground/85">
+      <Bullets>
         <li>
           <Code>agenttape_watch</Code> (cookie, 1 year): the agents you add
           to your <Link href="/watchlist" className="underline underline-offset-2">watchlist</Link>.
@@ -85,7 +47,7 @@ export default function PrivacyPage() {
           agents in your compare tray, and whether you&apos;ve dismissed the
           welcome banner.
         </li>
-      </ul>
+      </Bullets>
       <P>
         These are all set because you used a feature, and you can clear them
         at any time from your browser settings.
@@ -104,7 +66,7 @@ export default function PrivacyPage() {
         AgentTape shows ads served by Google AdSense, which helps keep the
         site free.
       </P>
-      <ul className="mt-3 list-disc space-y-2 pl-5 text-sm leading-relaxed text-foreground/85">
+      <Bullets>
         <li>
           Third-party vendors, including Google, use cookies to serve ads based
           on your prior visits to this website or other websites.
@@ -130,13 +92,14 @@ export default function PrivacyPage() {
           </Ext>
           .
         </li>
-      </ul>
+      </Bullets>
       <P>
         If you&apos;re in the UK, the European Economic Area or Switzerland,
         you&apos;ll be asked for your consent before personalised ads or
         advertising cookies are used, through Google&apos;s certified consent
-        message. You can change your choice at any time from the privacy and
-        cookie settings link shown on the site.
+        message. You can change your choice at any time from the
+        &ldquo;Privacy &amp; cookie settings&rdquo; link at the bottom of
+        every page.
       </P>
 
       <H2>Server logs and hosting</H2>
@@ -180,8 +143,12 @@ export default function PrivacyPage() {
 
       <H2>Contact</H2>
       <P>
-        Questions about this policy or your data:{" "}
-        <Ext href={CONTACT_URL}>start a discussion on GitHub</Ext>.
+        Questions about this policy or your data: email{" "}
+        <a href={`mailto:${CONTACT_EMAIL}`} className="underline underline-offset-2 hover:text-foreground">
+          {CONTACT_EMAIL}
+        </a>{" "}
+        or <Ext href={CONTACT_URL}>start a discussion on GitHub</Ext>. More
+        ways to reach us are on the <Link href="/contact" className="underline underline-offset-2">contact page</Link>.
       </P>
     </article>
   );

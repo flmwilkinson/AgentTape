@@ -1,9 +1,9 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
 
-// models/page.tsx is a client component, so it can't export metadata
-// itself. Without this layout the page inherited the homepage's title
-// and description, which Google treats as a duplicate of "/".
+// The board itself (components/models-board.tsx) is a client
+// component. Without this metadata the page inherited the homepage's
+// title and description, which Google treats as a duplicate of "/".
 export const metadata: Metadata = {
   title: "Foundation Model Leaderboard: Live AgentScore Rankings",
   description:

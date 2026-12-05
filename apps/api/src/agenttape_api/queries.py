@@ -848,6 +848,11 @@ async def movers(
     # Why this matters: after a multi-hour scoring stall everyone's
     # scores get rewritten in a tight cluster, so requiring a true
     # pre-window row would empty the page until the window catches up.
+    #
+    # A starting score of 0 means "no readings yet", not a real score:
+    # the scorer writes 0 before an agent's first signals land. Counting
+    # it put every newly-scored agent at the top of the list ("orca
+    # climbs 46.5 points to 46.5"), so those first readings are left out.
     sql = f"""
         WITH latest AS (
             SELECT DISTINCT ON (s.agent_id)
@@ -882,7 +887,7 @@ async def movers(
         {extra_joins}
         WHERE a.eligibility_status = 'admitted'
           AND l.now_score IS NOT NULL
-          AND COALESCE(past.then_score, fallback.then_score) IS NOT NULL
+          AND COALESCE(past.then_score, fallback.then_score) > 0
         {extra_where}
         ORDER BY abs(l.now_score - COALESCE(past.then_score, fallback.then_score)) DESC
         LIMIT :limit

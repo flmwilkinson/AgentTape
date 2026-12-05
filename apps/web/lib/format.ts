@@ -59,3 +59,33 @@ export function deltaSign(now: number, prior?: number | null): "up" | "down" | "
   if (now < prior) return "down";
   return "flat";
 }
+
+// Agent descriptions often arrive prefixed with the agent's own name
+// ("opendesk: Control your desktop…", "Anthropic: Claude Haiku 5.5:
+// Claude Haiku 5.5 is…"). Right under the name as the page's h1 that
+// reads as a stutter, so drop the repeated prefix for display.
+export function descriptionWithoutName(
+  name: string,
+  description: string | null | undefined,
+): string | null {
+  if (!description) return null;
+  const prefix = `${name}:`;
+  const rest = description.startsWith(prefix)
+    ? description.slice(prefix.length).trim()
+    : description.trim();
+  return rest || description;
+}
+
+// Rank labels are per entity kind (score.rank_now ranks within it).
+export function entityKindPlural(kind: string): string {
+  switch (kind) {
+    case "foundation_model":
+      return "foundation models";
+    case "mcp_server":
+      return "MCP servers";
+    case "framework":
+      return "agent frameworks";
+    default:
+      return "AI agents";
+  }
+}

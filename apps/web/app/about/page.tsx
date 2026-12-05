@@ -77,15 +77,9 @@ export default async function AboutPage() {
           name: a.name,
           url: `https://agenttape.com/agents/${a.slug}`,
           applicationCategory: "AIApplication",
-          aggregateRating: a.score?.agent_score
-            ? {
-                "@type": "AggregateRating",
-                ratingValue: a.score.agent_score,
-                bestRating: 100,
-                worstRating: 0,
-                ratingCount: 1,
-              }
-            : undefined,
+          // No aggregateRating: AgentScore is our own computed score,
+          // not ratings from users, and Google treats marking it up as
+          // a review rating as misleading structured data.
         },
       })),
     },
@@ -323,13 +317,17 @@ export default async function AboutPage() {
             articles
           </Link>
           . Questions, corrections or an agent we&apos;ve missed?{" "}
+          <Link href="/contact" className="text-primary hover:underline">
+            Get in touch
+          </Link>{" "}
+          or{" "}
           <a
             href={CONTACT_URL}
             target="_blank"
             rel="noreferrer"
             className="text-primary hover:underline"
           >
-            Start a discussion on GitHub
+            start a discussion on GitHub
           </a>
           .
         </p>

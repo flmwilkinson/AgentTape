@@ -4,7 +4,12 @@ import { useState } from "react";
 import Link from "next/link";
 import { Wifi, WifiOff } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatDeltaPct, formatScore } from "@/lib/format";
+import {
+  descriptionWithoutName,
+  entityKindPlural,
+  formatDeltaPct,
+  formatScore,
+} from "@/lib/format";
 import type { AgentDetail } from "@/lib/api-client";
 import { MoverChip } from "@/components/mover-chip";
 import { NumberTick } from "@/components/number-tick";
@@ -54,6 +59,8 @@ export function AgentLiveHeader({ agent }: Props) {
   const prior = agent.score?.agent_score ?? null;
   const now = score?.agent_score ?? null;
   const deltaPct = prior != null && now != null ? formatDeltaPct(now, prior) : "—";
+  const description = descriptionWithoutName(agent.name, agent.description);
+  const rank = agent.score?.rank_now ?? null;
 
   return (
     <div className="border-b border-border bg-card">
@@ -87,9 +94,9 @@ export function AgentLiveHeader({ agent }: Props) {
         <h1 className="editorial mt-2 text-3xl font-semibold leading-tight md:text-5xl md:leading-[1.05]">
           {agent.name}
         </h1>
-        {agent.description && (
+        {description && (
           <p className="mt-3 max-w-2xl text-sm text-muted-foreground md:text-base">
-            {agent.description}
+            {description}
           </p>
         )}
 
@@ -125,6 +132,12 @@ export function AgentLiveHeader({ agent }: Props) {
                   ? `${deltaPct} vs last recompute`
                   : "No 24h history yet"}
             </div>
+            {rank != null && (
+              <div className="mt-1 text-[11px] text-muted-foreground">
+                Ranked <span className="num text-foreground/85">#{rank.toLocaleString("en-US")}</span>{" "}
+                among {entityKindPlural(agent.entity_kind)}
+              </div>
+            )}
           </div>
           <PillarBar
             score={{

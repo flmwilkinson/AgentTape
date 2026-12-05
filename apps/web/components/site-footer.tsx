@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CookieSettingsLink } from "@/components/cookie-settings-link";
 
 // Global footer. Lives on every page. Carries the discoverability
 // links that don't earn a slot in the desktop nav, plus the
@@ -34,7 +35,9 @@ const READING: FooterColumn = {
     { href: "/articles", label: "Articles" },
     { href: "/methodology", label: "Methodology" },
     { href: "/about", label: "About" },
+    { href: "/contact", label: "Contact" },
     { href: "/privacy", label: "Privacy" },
+    { href: "/terms", label: "Terms" },
   ],
 };
 
@@ -143,10 +146,15 @@ export function SiteFooter() {
           </div>
         </div>
 
-        <div className="mt-8 border-t border-border pt-4 text-[11px] text-muted-foreground">
-          AgentTape is informational. The trading metaphor is a
-          presentation choice. Nothing here is financial advice, and
-          AgentScore is not a price.
+        <div className="mt-8 flex flex-col gap-2 border-t border-border pt-4 text-[11px] text-muted-foreground md:flex-row md:items-start md:justify-between md:gap-6">
+          <p>
+            AgentTape is informational. The trading metaphor is a
+            presentation choice. Nothing here is financial advice, and
+            AgentScore is not a price.
+          </p>
+          {/* Renders only where Google's consent message applies
+              (UK / EEA / Switzerland). */}
+          <CookieSettingsLink className="shrink-0 text-left underline-offset-2 hover:text-foreground hover:underline" />
         </div>
       </div>
     </footer>

@@ -3,8 +3,8 @@ import { notFound } from "next/navigation";
 import { Download, ExternalLink, Github } from "lucide-react";
 import type { Metadata } from "next";
 import { api, ApiError } from "@/lib/api-client";
-import { formatScore, relativeTime } from "@/lib/format";
-import { agentHasRealSignals } from "@/lib/indexable";
+import { descriptionWithoutName, relativeTime } from "@/lib/format";
+import { agentIsIndexable, variantBaseSlug } from "@/lib/indexable";
 import { AgentBadgeSnippet } from "@/components/agent-badge-snippet";
 import { AgentLiveHeader } from "@/components/agent-live-header";
 import { BackLink } from "@/components/back-link";
@@ -69,8 +69,10 @@ export async function generateMetadata(
     const facts = factParts.length ? `${factParts.join(" · ")}.` : "";
     // Keep at least 60 chars of the agent's own blurb even when the
     // repo name is long; Google trims overly long snippets itself.
-    const description = a.description
-      ? `${truncate(a.description, Math.max(60, 155 - facts.length))} ${facts}`.trim()
+    const blurb = descriptionWithoutName(a.name, a.description);
+    const base = await mainModelOf(a);
+    const description = blurb
+      ? `${truncate(blurb, Math.max(60, 155 - facts.length))} ${facts}`.trim()
       : `${fallback}${repo ? ` GitHub: ${repo}.` : ""}`;
     return {
       title,
@@ -89,8 +91,9 @@ export async function generateMetadata(
         description,
         images: [`/api/og/agent/${a.slug}`],
       },
-      // No real signals yet → keep it out of search (see lib/indexable.ts).
-      ...(agentHasRealSignals(a.score)
+      // Too little data, or a duplicate of another model's page: keep
+      // it out of search (see lib/indexable.ts).
+      ...(agentIsIndexable(a, () => base !== null)
         ? {}
         : { robots: { index: false, follow: true } }),
     };
@@ -117,10 +120,11 @@ export default async function AgentPage({
     }
     throw e;
   }
-  const [signals, similar, benchmarks] = await Promise.all([
+  const [signals, similar, benchmarks, mainModel] = await Promise.all([
     api.agentSignals(slug, { window: "30d" }).catch(() => []),
     api.agentSimilar(slug, 6).catch(() => []),
     api.agentBenchmarks(slug).catch(() => []),
+    mainModelOf(agent),
   ]);
 
   // JSON-LD structured data — schema.org/Dataset is the closest fit
@@ -129,7 +133,7 @@ export default async function AgentPage({
     "@context": "https://schema.org",
     "@type": "Dataset",
     name: agent.name,
-    description: agent.description ?? undefined,
+    description: descriptionWithoutName(agent.name, agent.description) ?? undefined,
     identifier: agent.slug,
     // schema.org URLs must be absolute; relative ones are ignored.
     url: `${SITE}/agents/${agent.slug}`,
@@ -159,6 +163,22 @@ export default async function AgentPage({
       </div>
 
       <AgentLiveHeader agent={agent} />
+
+      {mainModel && (
+        <div className="container pt-6">
+          <p className="rounded-md border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+            OpenRouter lists this as a separate tier of{" "}
+            <Link
+              href={`/agents/${mainModel.slug}`}
+              className="text-primary hover:underline"
+            >
+              {mainModel.name ?? "the main model"}
+            </Link>
+            . Its scores track this tier&apos;s own usage; the main model&apos;s
+            page has the full picture.
+          </p>
+        </div>
+      )}
 
       <div className="container py-8 md:py-12 space-y-12">
         {/* External + meta */}
@@ -212,9 +232,6 @@ export default async function AgentPage({
           <FmFactsPanel facts={agent.facts ?? {}} />
         )}
 
-        {/* Embeddable badge for the agent's author. */}
-        <AgentBadgeSnippet slug={slug} />
-
         {/* Benchmarks */}
         {benchmarks.length > 0 && (
           <section>
@@ -255,7 +272,7 @@ export default async function AgentPage({
           <section>
             <SectionHead
               label="Similar"
-              hint="Vibe-search via embedding cosine"
+              hint="Agents whose descriptions are closest to this one"
             />
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {similar.map((s) => (
@@ -286,9 +303,17 @@ export default async function AgentPage({
             </section>
           )}
 
+        {/* Embeddable badge for the agent's author. Last on the page:
+            it's for the project's maintainer, not most readers. */}
+        <AgentBadgeSnippet slug={slug} />
+
         <div className="hairline pt-6 text-xs text-muted-foreground">
-          Score envelope last computed{" "}
-          {relativeTime(agent.score?.computed_at ?? null)}.{" "}
+          {/* computed_at is when the score last changed: the scorer
+              rechecks every agent hourly but only stores a new row
+              when the value moves (scoring/compute.py). */}
+          AgentScore last changed{" "}
+          {relativeTime(agent.score?.computed_at ?? null)}; it&apos;s
+          rechecked every hour.{" "}
           {agent.score?.quality === null
             ? "Quality is Unrated — agent has no benchmark results yet."
             : null}
@@ -296,6 +321,27 @@ export default async function AgentPage({
       </div>
     </article>
   );
+}
+
+// For a "(free)" / "(batch)" / "(Fast)" OpenRouter tier of a model,
+// the main model's page, if it has one. Such tiers are noindexed in
+// favour of the main page (lib/indexable.ts) and link to it. null for
+// anything else, including models that only exist as a free tier.
+async function mainModelOf(
+  a: { slug: string; name: string; entity_kind: string },
+): Promise<{ slug: string; name: string | null } | null> {
+  const base = variantBaseSlug(a);
+  if (!base) return null;
+  try {
+    const b = await api.getAgent(base);
+    return b.eligibility_status === "admitted" ? { slug: b.slug, name: b.name } : null;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 404) return null;
+    // Couldn't check (timeout, 5xx). The main page almost always
+    // exists, so treat it as existing: for a duplicate tier, noindex is
+    // the safe side. The next render rechecks.
+    return { slug: base, name: null };
+  }
 }
 
 // Cut a blurb at a word boundary so the meta description doesn't end

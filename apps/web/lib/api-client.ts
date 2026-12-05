@@ -386,7 +386,13 @@ export const api = {
     apiFetch<Mover[]>("/movers", {
       searchParams: { window, limit, ...filters },
       cache: "no-store",
-    }),
+    }).then((ms) =>
+      // A move that starts from 0 is an agent's first reading, not a
+      // climb ("orca climbs 46.5 points to 46.5" on the homepage). The
+      // API leaves these out too; filtering here as well covers an API
+      // that hasn't been redeployed yet.
+      ms.filter((m) => (m.score_at_window_start ?? 0) > 0),
+    ),
 
   search: (
     q: string,

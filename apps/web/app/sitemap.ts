@@ -1,13 +1,13 @@
 import type { MetadataRoute } from "next";
 import { api, type AgentSummary } from "@/lib/api-client";
 import { ARTICLES } from "@/lib/articles";
-import { agentHasRealSignals } from "@/lib/indexable";
+import { agentIsIndexable } from "@/lib/indexable";
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://agenttape.com";
 
 // next.js sitemap. Includes every static surface, every index, and
-// every admitted agent that has real data (see lib/indexable.ts). Capped at 50K URLs by spec; we're nowhere near
-// that.
+// every admitted agent whose page is indexable (see lib/indexable.ts).
+// Capped at 50K URLs by spec; we're nowhere near that.
 
 // Without this the sitemap would be built once at deploy and never
 // pick up newly admitted agents until the next deploy.
@@ -28,7 +28,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/models",
     "/trending",
     "/new",
-    "/search",
     "/compare",
     "/methodology",
     "/top/coding-agents",
@@ -40,6 +39,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     "/articles/this-week",
     "/sectors",
     "/privacy",
+    "/terms",
+    "/contact",
   ].map((path) => ({
     url: `${SITE}${path}`,
     lastModified: now,
@@ -61,9 +62,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     // API unavailable at build time — ship the sitemap without index pages.
   }
 
-  // Agents — every admitted agent with real data gets its own URL;
-  // agents with no signals yet are left out (and noindexed on their
-  // page), see lib/indexable.ts. The API caps a page at 100, so page
+  // Agents — every admitted agent whose page is indexable gets its own
+  // URL; the rest are left out (and noindexed on their page), see
+  // lib/indexable.ts. The API caps a page at 100, so page
   // through the rest in batches of 5 to keep the burst off the API:
   // Search Console shows agent pages are where nearly all search traffic
   // lands, and agents outside the top 100 were only discoverable via
@@ -86,17 +87,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     changeFrequency: "daily",
     priority: 0.6,
   });
-  const keep = (items: AgentSummary[]) =>
-    items.filter((a) => agentHasRealSignals(a.score)).map(toUrl);
   const listPage = (offset: number) =>
     api.listAgents(
       { limit: PAGE, offset, sort: "score" },
       { timeoutMs: BUILD ? undefined : 25_000 },
     );
-  let agentUrls: MetadataRoute.Sitemap = [];
+  // Every admitted agent first, then the filter: a "(free)" model tier
+  // is only a duplicate if its main model is also listed.
+  const agents: AgentSummary[] = [];
   try {
     const first = await listPage(0);
-    agentUrls = keep(first.items);
+    agents.push(...first.items);
     const pages = Math.min(Math.ceil(first.total / PAGE), MAX_PAGES);
     for (let start = 1; start < pages; start += 5) {
       const batch = await Promise.all(
@@ -109,7 +110,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
             }),
         ),
       );
-      agentUrls.push(...keep(batch.flat()));
+      agents.push(...batch.flat());
     }
   } catch (e) {
     if (!BUILD) throw e;
@@ -127,8 +128,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   // Scores can move between page fetches, shifting an agent across a
   // page boundary; drop any duplicate URLs that produces.
+  const slugs = new Set(agents.map((a) => a.slug));
   const seen = new Set<string>();
-  agentUrls = agentUrls.filter((u) => !seen.has(u.url) && !!seen.add(u.url));
+  const agentUrls = agents
+    .filter((a) => agentIsIndexable(a, (s) => slugs.has(s)))
+    .map(toUrl)
+    .filter((u) => !seen.has(u.url) && !!seen.add(u.url));
 
   return [...staticPaths, ...indexUrls, ...agentUrls, ...articleUrls];
 }
