@@ -1,0 +1,190 @@
+export const meta = {
+  slug: "opentelemetry-instrumentation-0-67b1-mypy-untyped-call",
+  title: "Fixing mypy's \"Call to untyped function LoggingInstrumentor\" after OpenTelemetry 0.67b1",
+  description:
+    "opentelemetry-instrumentation 0.67b1, released on 4 December 2026, makes strict mypy reject LoggingInstrumentor() and every other instrumentor. What changed and three fixes that pass.",
+  published_at: "2026-12-06",
+  kind: "guide",
+  keywords: [
+    "opentelemetry-instrumentation 0.67b1 mypy",
+    "Call to untyped function LoggingInstrumentor in typed context",
+    "no-untyped-call opentelemetry",
+    "opentelemetry-instrumentation-logging mypy error",
+    "BaseInstrumentor __new__ untyped",
+  ],
+};
+
+<Lede>
+If CI started failing on 4 or 5 December 2026 with mypy reporting a call
+to an untyped function named LoggingInstrumentor, your code probably
+didn't change. Version 0.67b1 of opentelemetry-instrumentation reached
+PyPI at 21:30 UTC on 4 December, and it changes what strict mypy can see
+inside the package.
+</Lede>
+
+<Prose>
+
+We hit this on AgentTape's own Python services the day after it shipped:
+five services, one identical failure each. We couldn't find it written
+up anywhere yet, so here is what we found.
+
+</Prose>
+
+## The error
+
+<Prose>
+
+```
+src/app/telemetry.py:141: error: Call to untyped function "LoggingInstrumentor" in typed context  [no-untyped-call]
+Found 1 error in 1 file (checked 29 source files)
+```
+
+It appears when mypy runs with `strict = true` (or
+`disallow_untyped_calls = true`) and your code constructs an instrumentor
+directly:
+
+```python
+from opentelemetry.instrumentation.logging import LoggingInstrumentor
+
+LoggingInstrumentor().instrument(set_logging_format=False)
+```
+
+The logging instrumentor isn't special. With 0.67b1 installed, mypy
+reports the same error for `HTTPXClientInstrumentor()` and
+`RequestsInstrumentor()`, and it should do the same for any instrumentor
+class that doesn't define an annotated `__init__` of its own.
+
+</Prose>
+
+## What changed
+
+<Prose>
+
+Most people will notice it through opentelemetry-instrumentation-logging,
+because that's the package that moved in their dependency list. The
+change itself is in the shared base package. Each 0.67b1 instrumentation
+package we checked pins `opentelemetry-instrumentation==0.67b1`, and in that release
+the top of `opentelemetry/instrumentation/instrumentor.py` lost one line:
+
+```diff
+ # Copyright The OpenTelemetry Authors
+ # SPDX-License-Identifier: Apache-2.0
+-# type: ignore
+```
+
+The package ships a `py.typed` marker, so mypy reads its source. When a
+module's first line is `# type: ignore`, mypy treats the module as having
+nothing it can check. Under 0.66b2, mypy couldn't see `BaseInstrumentor`
+at all (importing it directly gives "has no attribute"), so every
+instrumentor's base class was effectively `Any`, and constructing one
+raised nothing.
+
+Under 0.67b1, mypy sees the real class, including this:
+
+```python
+def __new__(cls, *args, **kwargs):
+    if cls._instance is None:
+        cls._instance = object.__new__(cls)
+    return cls._instance
+```
+
+That `__new__` has no annotations. The instrumentor subclasses inherit it,
+so `LoggingInstrumentor()` is now a call to an untyped function, which
+strict mode rejects.
+
+Removing the blanket ignore is a reasonable change upstream, since it
+makes `BaseInstrumentor` visible to type checkers. The lasting fix is an
+annotated `__new__` in the base class. Until a release has one, pick one
+of the workarounds below.
+
+</Prose>
+
+## Three fixes that pass
+
+<DataTable
+  caption="Tested with mypy 2.4.1 in strict mode, warn_unused_ignores on"
+  columns={[
+    { key: "fix", label: "Fix" },
+    { key: "old", label: "0.66b2" },
+    { key: "new", label: "0.67b1" },
+    { key: "cost", label: "Trade-off" },
+  ]}
+  rows={[
+    { fix: "Inline ignore on the call", old: "Fails", new: "Passes", cost: "With warn_unused_ignores, 0.66b2 reports the ignore as unused. Set a >=0.67b1 floor." },
+    { fix: "mypy override for opentelemetry.instrumentation.*", old: "Passes", new: "Passes", cost: "mypy stops checking anything you import from those modules." },
+    { fix: "Import with importlib", old: "Passes", new: "Passes", cost: "Only the one call loses type checking. Reads a little oddly without a comment." },
+    { fix: "Pin opentelemetry-instrumentation<0.67b1", old: "Passes", new: "n/a", cost: "Holds back every instrumentation package. A stopgap only." },
+  ]}
+/>
+
+<Prose>
+
+**1. An inline ignore.** The smallest change, if every environment you
+check runs 0.67b1 or later:
+
+```python
+LoggingInstrumentor().instrument(set_logging_format=False)  # type: ignore[no-untyped-call]
+```
+
+With `warn_unused_ignores = true`, which strict mode turns on, the same
+line fails on 0.66b2 as an unused ignore. Add
+`opentelemetry-instrumentation-logging>=0.67b1` to your requirements so
+older installs can't sneak back in.
+
+**2. A per-module override.** One block in `pyproject.toml` covers every
+instrumentor and both versions:
+
+```toml
+[[tool.mypy.overrides]]
+module = "opentelemetry.instrumentation.*"
+follow_imports = "skip"
+```
+
+Everything imported from those modules becomes `Any`, so you also lose
+checking on any other code that uses them.
+
+**3. Import through importlib.** This is what we shipped, because it
+passes on both versions and only affects the one call:
+
+```python
+import importlib
+
+logging_instr = importlib.import_module("opentelemetry.instrumentation.logging")
+logging_instr.LoggingInstrumentor().instrument(set_logging_format=False)
+```
+
+`import_module` returns a module typed as `Any`, so mypy doesn't look
+inside. Leave a comment saying why, or the next person will turn it back
+into a normal import.
+
+If you need CI green in the next five minutes, pinning
+`opentelemetry-instrumentation<0.67b1` works, but it holds back every
+instrumentation package you use, so treat it as temporary.
+
+</Prose>
+
+<ChecklistBox
+  tearout_label="Before you push"
+  title="Checking the fix"
+  items={[
+    <><strong>Confirm the version.</strong> Run <code className="rounded-sm bg-subtle px-1 py-0.5 font-mono text-[0.85em]">pip show opentelemetry-instrumentation</code> in the CI environment. The error needs 0.67b1 or later.</>,
+    <><strong>Search for every instrumentor you construct.</strong> HTTPX, requests and the rest fail the same way as logging.</>,
+    <><strong>Run mypy against both versions</strong> if any environment still installs 0.66b2, so an inline ignore doesn't break the older one.</>,
+    <><strong>Add a lock file</strong> if you don't have one. Without it, every CI run installs whatever was released that morning.</>,
+  ]}
+/>
+
+<Closer>
+The last point is the one we took away. AgentTape's Python services
+install the newest allowed version of each dependency on every CI run,
+so a beta release of a tracing library broke type checking across five
+services within a day of its release, with no change on our side.
+</Closer>
+
+<CTAPanel
+  tag="Live Index"
+  title={<>The AI agent index, <em>scored daily</em></>}
+  body="AgentTape tracks AI agents, frameworks and foundation models using public signals: downloads, GitHub activity, usage and benchmarks. Every score is recalculated as the data changes."
+  href="/indexes"
+  cta_label="See the indexes"
+/>

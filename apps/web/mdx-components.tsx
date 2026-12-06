@@ -7,9 +7,13 @@ import {
   Closer,
   CTAButtonRow,
   CTAPanel,
+  DataTable,
   H2,
   IndexSnapshot,
   Lede,
+  MdxCode,
+  MdxLink,
+  MdxPre,
   ModelCard,
   PersonaCards,
   ProductHeading,
@@ -45,6 +49,11 @@ export function useMDXComponents(components: MDXComponents): MDXComponents {
     // double-wrap and break vertical rhythm.)
     h2: ({ children }) => <H2>{children}</H2>,
 
+    // Markdown links, fenced code blocks and inline `code`.
+    a: MdxLink,
+    pre: MdxPre,
+    code: MdxCode,
+
     // Article-block primitives. Available in MDX as <Lede>, <StatGrid>,
     // etc. without an import line at the top of every file.
     AxesGrid,
@@ -54,6 +63,7 @@ export function useMDXComponents(components: MDXComponents): MDXComponents {
     Closer,
     CTAButtonRow,
     CTAPanel,
+    DataTable,
     H2,
     IndexSnapshot,
     Lede,

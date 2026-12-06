@@ -1,0 +1,426 @@
+export const meta = {
+  slug: "most-used-ai-models-december-2026",
+  title: "Most-used AI models, December 2026: price alone doesn't predict usage",
+  description:
+    "30 days of usage data for 371 AI models: which lead, why being cheap isn't enough to win traffic, where Claude Opus 5.5 fits, and how Amazon Ergo did in its first week.",
+  published_at: "2026-12-06",
+  kind: "report",
+  keywords: [
+    "most used ai models december 2026",
+    "openrouter rankings december 2026",
+    "most popular llm 2026",
+    "deepseek v4.1 flash usage",
+    "claude opus 5.5 usage",
+    "amazon ergo openrouter",
+    "qwen4 35b a3b",
+    "cheapest ai model api",
+  ],
+};
+
+<Lede>
+In the 30 days to 4 December, one model handled about a quarter of all
+the OpenRouter traffic AgentTape measured. DeepSeek V4.1 Flash 1017 costs
+$0.15 per million input tokens. In third place is Claude Opus 5.5, at
+$4.00 per million, roughly 27 times the price.
+</Lede>
+
+<StatGrid
+  items={[
+    {
+      label: "Top model's share",
+      name: "25.8%",
+      detail: "DeepSeek V4.1 Flash 1017 · 30 days to 4 Dec",
+    },
+    {
+      label: "Top 10 models' share",
+      name: "67%",
+      detail: "Of 212T tokens across 371 models",
+    },
+    {
+      label: "Cheap tier's share",
+      name: "53%",
+      detail: "62 paid models at $0.20/M input or less",
+    },
+    {
+      label: "Price vs usage",
+      name: "≈ 0",
+      detail: "Rank correlation across 188 paid models",
+    },
+  ]}
+/>
+
+<Prose>
+
+**The short answer.** By AgentTape's 30-day reading of OpenRouter, the
+most-used AI models in December 2026 are DeepSeek V4.1 Flash 1017,
+DeepSeek V4.1 Flash, Claude Opus 5.5, GLM 5.3 Flash and NVIDIA's free
+Nemotron 3 Ultra. Three of those five charge $0.15 per million input
+tokens and one is free. Price on its own explains very little, though.
+Across 188 paid models, the rank correlation between price and usage is
+close to zero. The cheap models at the top also score well on
+benchmarks, and the cheap models that don't get very little traffic.
+
+The numbers below come from AgentTape's daily readings, taken on 5
+December 2026. How we collect them, and where they fall short, is at the
+end.
+
+</Prose>
+
+<SectionDivider number="01" label="The top 10" />
+
+<Prose>
+
+The list is steep. The top model has more traffic than the next three
+combined. The top five models hold 52% of everything we measured, the
+top 10 hold 67% and the top 50 hold 95%, out of 371 models with any
+traffic at all.
+
+</Prose>
+
+<DataTable
+  caption="Most-used AI models on OpenRouter · 30 days to 4 Dec 2026"
+  columns={[
+    { key: "rank", label: "#", align: "right" },
+    { key: "model", label: "Model" },
+    { key: "tokens", label: "Tokens", align: "right" },
+    { key: "share", label: "Share", align: "right" },
+    { key: "price", label: "$/M in · out", align: "right" },
+    { key: "quality", label: "Quality", align: "right" },
+  ]}
+  rows={[
+    { rank: "1", model: "DeepSeek V4.1 Flash 1017", tokens: "54.8T", share: "25.8%", price: "0.15 · 0.60", quality: "84.8" },
+    { rank: "2", model: "DeepSeek V4.1 Flash", tokens: "16.7T", share: "7.9%", price: "0.15 · 0.60", quality: "83.1" },
+    { rank: "3", model: "Claude Opus 5.5", tokens: "14.3T", share: "6.7%", price: "4.00 · 20.00", quality: "99.2" },
+    { rank: "4", model: "GLM 5.3 Flash", tokens: "12.9T", share: "6.1%", price: "0.15 · 0.50", quality: "81.7" },
+    { rank: "5", model: "Nemotron 3 Ultra (free)", tokens: "11.9T", share: "5.6%", price: "Free", quality: "Unrated" },
+    { rank: "6", model: "Nemotron 3.5 Super VL (free)", tokens: "9.4T", share: "4.4%", price: "Free", quality: "Unrated" },
+    { rank: "7", model: "ERNIE 5.5 Flash Preview (free)", tokens: "7.0T", share: "3.3%", price: "Free", quality: "Unrated" },
+    { rank: "8", model: "Step 5 Preview", tokens: "6.1T", share: "2.9%", price: "1.00 · 2.70", quality: "86.9" },
+    { rank: "9", model: "MiniMax M3.1 Flash", tokens: "5.6T", share: "2.6%", price: "0.15 · 0.60", quality: "79.5" },
+    { rank: "10", model: "GPT-6 Luna", tokens: "4.6T", share: "2.2%", price: "0.10 · 0.50", quality: "80.8" },
+  ]}
+  source="Source: AgentTape readings of OpenRouter model pages, 5 Dec 2026. Share is of 212.5T tokens across 371 models. Quality is AgentTape's benchmark percentile score (0–100)."
+/>
+
+<Prose>
+
+Three of the top seven are free: NVIDIA's Nemotron 3 Ultra and Nemotron
+3.5 Super VL, and Baidu's ERNIE 5.5 Flash Preview. Free models as a group
+took 15.6% of measured traffic. Nemotron 3.5 Super VL shows how much a
+zero price moves usage. Its free listing logged 9.4T tokens in 30 days.
+The paid listing of the same model, at $0.15 / $0.50, logged 51B. The
+free one got about 180 times as much traffic.
+
+Our ranking doesn't match OpenRouter's own leaderboard everywhere.
+OpenRouter's weekly chart puts Tencent's Hy4 Flash second; in our 30-day
+reading it's twelfth, with 4.0T. The methodology section explains why
+our figures can come in low.
+
+</Prose>
+
+<ScoreBars
+  caption="Share of measured OpenRouter tokens by input price · 30 days to 4 Dec 2026"
+  rows={[
+    { label: "≤ $0.20/M · 62 models", value: 53.3 },
+    { label: "≥ $2/M · 49 models", value: 17.0 },
+    { label: "Free · 16 models", value: 15.6 },
+    { label: "$0.20–$2/M · 77 models", value: 12.0 },
+  ]}
+  source="Source: AgentTape. The remaining 2.1% is models without a listed price."
+/>
+
+<Prose>
+
+The middle of the price range is the most crowded and the least used: 77
+models priced between $0.20 and $2 per million input tokens shared 12%
+of the traffic.
+
+</Prose>
+
+<SectionDivider number="02" label="Price and quality" />
+
+<Prose>
+
+OfficeChai's November ranking of OpenRouter models argued that usage
+follows price rather than capability. The top of our table fits that
+view, but most of the cheap tier doesn't.
+
+Sixty-two paid models charge $0.20 or less per million input tokens.
+Five of them (the two DeepSeek V4.1 Flash listings, GLM 5.3 Flash,
+MiniMax M3.1 Flash and GPT-6 Luna) took 83.5% of that tier's traffic.
+Twenty-six of the 62 logged fewer than 10 billion tokens in the month.
+
+The five also share something besides price. Each scores between 79 and
+85 on AgentTape's quality score, which ranks a model by percentile
+across standard benchmarks such as SWE-bench Verified, GPQA Diamond and
+MMLU-Pro. The ten cheap models scoring below 60, among them Qwen3.6 35B
+A3B, both Gemma 4 models and Nemotron 3.5 Lightning, logged under 1
+trillion tokens between them, less than a fiftieth of the leader's
+total.
+
+</Prose>
+
+<PullQuote>
+Twenty-six of the 62 cheapest paid models logged fewer than 10 billion
+tokens in 30 days. The model at the top logged more than 5,000 times
+that.
+</PullQuote>
+
+<Prose>
+
+Across the 77 paid models that have both a price and a quality score,
+the rank correlation between price and usage is −0.02, which means no
+relationship. Between quality score and usage it's 0.52, a moderate one.
+
+Correlation isn't cause. Models that benchmark well also get more
+coverage and get picked as defaults in coding tools, and both of those
+bring traffic. Quality and price also rise together (0.58), so a cheap
+model that benchmarks well is rare, and the few that exist take a large
+share of the traffic.
+
+Quality doesn't explain everything either. Claude Haiku 5.5 has the
+highest quality score in the cheap tier, 85.3, and logged 2.2T tokens,
+under a fifth of GLM 5.3 Flash's total.
+
+</Prose>
+
+<SectionDivider number="03" label="The premium exception" />
+
+<Prose>
+
+At $4 per million input tokens and $20 per million output, Claude Opus
+5.5 costs about 27 times as much as DeepSeek V4.1 Flash on input and 33
+times as much on output. It's still the third most-used model we track,
+with 14.3T tokens and 6.7% of all measured traffic. On its own it
+accounts for 40% of the premium tier (models at $2 or more per million
+input tokens). It also has the highest quality score of any model
+AgentTape rates, at 99.2.
+
+Its OpenRouter traffic is drifting down. The 30-day reading fell 16%
+between 6 November and 5 December, from 16.9T to 14.3T. Over the same
+weeks, the number of public GitHub repositories that mention its model
+ID nearly doubled, from 32,784 to 60,651. Claude Sonnet 5.5 (up 83%) and
+Claude Haiku 5.5 (up 110%) grew at a similar pace. Among the most-used
+models that were already in more than 10,000 repositories on 6 November,
+the three Claude models grew fastest.
+
+A plausible reason for the gap is that much Claude usage never passes
+through OpenRouter. Teams that settle on Claude can call Anthropic's API
+or a cloud provider directly. OpenRouter doesn't see that traffic, but
+the model ID still ends up in their code.
+
+</Prose>
+
+<SectionDivider number="04" label="Traffic versus code" />
+
+<Prose>
+
+Token volume and repository counts measure different things. Tokens show
+how much work a model does, and a few heavy apps can produce most of it.
+Repository counts show how many separate projects have written the
+model's ID into their code.
+
+</Prose>
+
+<DataTable
+  caption="GitHub repositories mentioning each model ID · 6 Nov → 5 Dec 2026"
+  columns={[
+    { key: "model", label: "Model" },
+    { key: "traffic", label: "Traffic rank", align: "right" },
+    { key: "repos", label: "Repos, 5 Dec", align: "right" },
+    { key: "change", label: "Change", align: "right" },
+  ]}
+  rows={[
+    { model: "Claude Opus 5.5", traffic: "3", repos: "60,651", change: "+85%" },
+    { model: "Claude Sonnet 5.5", traffic: "11", repos: "36,347", change: "+83%" },
+    { model: "Claude Haiku 5.5", traffic: "17", repos: "30,251", change: "+110%" },
+    { model: "DeepSeek V4.1 Flash", traffic: "2", repos: "24,838", change: "+66%" },
+    { model: "GPT-6 Luna", traffic: "10", repos: "23,668", change: "+54%" },
+    { model: "GLM 5.3", traffic: "14", repos: "22,599", change: "+42%" },
+    { model: "GPT-6.1 Sol", traffic: "13", repos: "15,294", change: "+36%" },
+    { model: "GLM 5.3 Flash", traffic: "4", repos: "14,987", change: "+47%" },
+    { model: "DeepSeek V4.1 Flash 1017", traffic: "1", repos: "4,703", change: "+127%" },
+    { model: "MiniMax M3.1 Flash", traffic: "9", repos: "2,292", change: "+77%" },
+  ]}
+  source="Source: AgentTape, from GitHub code search counts for each model's OpenRouter ID. Counts are approximate."
+/>
+
+<Prose>
+
+DeepSeek V4.1 Flash 1017 leads on traffic by a wide margin, yet only
+MiniMax M3.1 Flash appears in fewer repositories in this table.
+
+The 1017 listing is also a reason to add model IDs together. OpenRouter
+lists it alongside the plain V4.1 Flash ID. Over the month, traffic on
+the plain ID fell from 24.5T to 16.7T while the 1017 listing rose from
+24.7T to 54.8T. Taken together, the V4.1 Flash family grew 45%, from
+49.3T to 71.5T. A chart that tracks only one of the two IDs would show
+either a collapse or a doubling.
+
+A few other models gained quickly. Kimi K3.1 Pro went from 0.55T to 2.4T
+over the month and from 784 to 2,734 repositories. Tencent's Hy4 Flash
+reached 4.0T in the 17 days after our first reading on 18 November, and
+Baidu's free ERNIE 5.5 Flash Preview reached 7.0T after first appearing
+on 12 November.
+
+</Prose>
+
+<SectionDivider number="05" label="December's launches" />
+
+<Prose>
+
+AgentTape started tracking seven new models between 21 November and 5
+December. This is where each stood on 5 December.
+
+</Prose>
+
+<DataTable
+  caption="New models · first readings to 5 Dec 2026"
+  columns={[
+    { key: "model", label: "Model" },
+    { key: "listed", label: "Listed" },
+    { key: "price", label: "$/M in · out", align: "right" },
+    { key: "tokens", label: "Tokens so far", align: "right" },
+    { key: "repos", label: "Repos", align: "right" },
+  ]}
+  rows={[
+    { model: "Amazon Ergo", listed: "2 Dec", price: "1.00 · 3.00", tokens: "272B", repos: "89 → 165" },
+    { model: "Solar Mini 4.5 Preview", listed: "25 Nov", price: "0.01 · 0.04", tokens: "332B", repos: "10 → 39" },
+    { model: "Inkling 2 Mini", listed: "21 Nov", price: "0.10 · 0.40", tokens: "195B", repos: "330 → 2,300" },
+    { model: "GLM 5.4", listed: "2 Dec", price: "1.40 · 4.40", tokens: "58B", repos: "554 → 695" },
+    { model: "Step 5", listed: "1 Dec", price: "1.00 · 2.70", tokens: "5.7B", repos: "Not comparable" },
+    { model: "Qwen4 35B A3B", listed: "5 Dec", price: "0.06 · 0.36", tokens: "No reading yet", repos: "No reading yet" },
+    { model: "MiniMax M4", listed: "5 Dec", price: "0.80 · 3.10", tokens: "No reading yet", repos: "No reading yet" },
+  ]}
+  source="Source: AgentTape. 'Listed' is the date the model appeared in OpenRouter's catalogue and AgentTape began tracking it."
+/>
+
+<Prose>
+
+**Amazon Ergo** had the strongest start. OpenRouter said it had the best
+first three days of any American open-weight model launched in 2026,
+with 836 billion paid tokens. Our reading of 272B on 5 December is about
+a third of that, which shows how far our method can undercount. Ergo
+also drew 44 Hacker News mentions in its first week, more than any other
+model in the table. It's priced in the middle tier, which took 12% of
+traffic this month, so staying near the top would mean beating this
+month's pattern.
+
+**Solar Mini 4.5 Preview** from Upstage costs $0.01 per million input
+tokens. Its token count grew 25-fold in nine days, most of it in the
+last two: 56.9B on 3 December, 332B on 5 December. **Inkling 2 Mini**
+from Thinking Machines has the fastest-growing repository count of the
+group, from 330 to 2,300 in 13 days.
+
+**Step 5** shows how slowly traffic moves to a new ID. The final release
+logged 5.7B tokens in its first four days. Step 5 Preview, at the same
+$1 / $2.70 price, still logged 6.1T over 30 days, though that figure has
+fallen from 9.9T on 25 November.
+
+**Qwen4 35B A3B** and **MiniMax M4** were added on 5 December and have
+no token readings yet. Qwen4 35B A3B is the one we'll watch most
+closely. It's open-weight under Apache 2.0, with roughly 3 billion of its
+35 billion parameters active per token and a 1 million token context
+window, and at $0.06 per million input tokens it's in the cheap tier. If
+this month's pattern holds, the price will get it tried and its
+benchmark results will decide how much traffic it keeps. It needs
+results on at least three benchmarks before AgentTape gives it a quality
+score.
+
+</Prose>
+
+<SectionDivider number="06" label="Reading usage numbers" />
+
+<ChecklistBox
+  tearout_label="Keep this next to any usage chart"
+  title="Six checks before you trust a ranking"
+  items={[
+    <><strong>Compare within a price tier.</strong> A $4 model and a $0.15 model rarely compete for the same work, so rank them separately.</>,
+    <><strong>Check the quality score before the price.</strong> In the cheap tier, the models with real traffic are the ones that also benchmark well.</>,
+    <><strong>Add up snapshot IDs.</strong> A model can look like it's collapsing when its traffic has moved to a dated listing of the same model.</>,
+    <><strong>Read traffic and code counts together.</strong> Tokens show volume. Repository counts show how many projects depend on a model.</>,
+    <><strong>Give launches 30 days.</strong> First-week numbers include a lot of people trying a model once.</>,
+    <><strong>Remember OpenRouter is one route.</strong> Traffic that goes straight to a provider's API doesn't appear in it.</>,
+  ]}
+/>
+
+## Frequently asked questions
+
+<Prose>
+
+**What is the most-used AI model in December 2026?** By AgentTape's
+30-day reading of OpenRouter traffic to 4 December 2026, it's DeepSeek
+V4.1 Flash 1017, with 54.8 trillion tokens and 25.8% of the traffic we
+measured. OpenRouter's own weekly chart also has it first.
+
+**What is the most-used premium AI model?** Claude Opus 5.5. At $4 per
+million input tokens and $20 per million output, it logged 14.3 trillion
+tokens over 30 days and ranks third overall.
+
+**Are cheaper AI models used more?** Not on price alone. Across 188 paid
+models, price and usage have a rank correlation of 0.05, close to zero.
+The cheap models with heavy traffic also have quality scores between 79
+and 85; cheap models with weak benchmark results get little traffic.
+
+**How much traffic goes to free models?** 15.6% of the tokens we
+measured, across 16 free listings. NVIDIA's Nemotron 3 Ultra is the
+most-used free model, with 11.9 trillion tokens.
+
+**How did Amazon Ergo do in its first week?** OpenRouter reported 836
+billion paid tokens in Ergo's first three days, the best start for an
+American open-weight model this year. AgentTape's reading on 5 December
+was 272 billion tokens, and its ID appeared in 165 public GitHub
+repositories.
+
+</Prose>
+
+## How we measured
+
+<Prose>
+
+**Token volume** is the sum of the last 30 days of the daily usage chart
+on each model's public OpenRouter page. AgentTape reads it once a day at
+about 02:30 UTC. This article uses the readings from 5 December 2026,
+which cover roughly 5 November to 4 December. The chart can come in
+below OpenRouter's own totals. The biggest gaps we know of are Amazon
+Ergo (272B in our reading, against 836B paid tokens announced by
+OpenRouter) and Tencent Hy4 Flash, which OpenRouter's weekly leaderboard
+ranks second and our reading ranks twelfth. Treat our numbers as a
+consistent measure for comparing models and tracking change, not as
+OpenRouter's official counts.
+
+**Prices** are the input and output prices per million tokens in
+OpenRouter's model catalogue. Price tiers use the input price.
+
+**Quality score** is AgentTape's mean percentile rank across standard
+benchmarks. A model needs results on at least three benchmarks to get
+one, so 161 of the 371 models with traffic are rated. The full method is
+on the [methodology page](/methodology).
+
+**GitHub repositories** is the number of public repositories GitHub's
+code search returns for a model's OpenRouter ID. Search counts are
+approximate, and short IDs can match unrelated code. We left Step 5 out
+of the repository figures because its ID returns more than 900,000
+results.
+
+**Correlations** are Spearman rank correlations. Token volumes run from
+under a billion to over 50 trillion, and a linear correlation would be
+decided by a handful of models.
+
+</Prose>
+
+<Closer>
+For anyone choosing a model, this month's data suggests an order of
+checks: find the price tier your workload can afford, pick the model in
+that tier with the best benchmark results, and only then compare prices
+within it. Most of December's traffic went to models that pass those
+checks.
+</Closer>
+
+<CTAPanel
+  tag="Live data"
+  title={<>Every foundation model, <em>scored daily</em></>}
+  body="AgentTape tracks hundreds of foundation models using OpenRouter traffic, prices, GitHub adoption and benchmark results, and recalculates their scores as the data changes."
+  href="/models"
+  cta_label="See all models"
+/>

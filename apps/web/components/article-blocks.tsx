@@ -190,6 +190,116 @@ export function TradeoffTable({ rows }: { rows: TradeoffRow[] }) {
   );
 }
 
+// ----------------------------------------------------------- data table
+
+export interface DataTableColumn {
+  key: string;
+  label: string;
+  align?: "left" | "right";
+}
+
+/**
+ * Plain data table with caller-defined columns. For figures readers
+ * (and search engines) should be able to lift row by row; the
+ * TradeoffTable above has fixed Job / Pick / Why headings.
+ */
+export function DataTable({
+  caption,
+  columns,
+  rows,
+  source,
+}: {
+  caption?: string;
+  columns: DataTableColumn[];
+  rows: Record<string, ReactNode>[];
+  source?: string;
+}) {
+  return (
+    <figure className="my-8 overflow-hidden rounded-md border border-border bg-card">
+      {caption && (
+        <figcaption className="border-b border-border px-4 py-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
+          {caption}
+        </figcaption>
+      )}
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[520px] text-sm">
+          <thead className="bg-subtle/50 text-left font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
+            <tr className="border-b border-border">
+              {columns.map((c) => (
+                <th
+                  key={c.key}
+                  scope="col"
+                  className={cn("px-4 py-2 font-medium", c.align === "right" && "text-right")}
+                >
+                  {c.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r, i) => (
+              <tr key={i} className="border-b border-border last:border-b-0">
+                {columns.map((c, j) => (
+                  <td
+                    key={c.key}
+                    className={cn(
+                      "px-4 py-2.5 align-top",
+                      c.align === "right" && "num text-right tabular-nums",
+                      j === 0 && "font-medium",
+                    )}
+                  >
+                    {r[c.key] ?? "–"}
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {source && (
+        <div className="border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
+          {source}
+        </div>
+      )}
+    </figure>
+  );
+}
+
+// ------------------------------------------------- markdown overrides
+
+// Used by mdx-components.tsx for markdown links, fenced code blocks and
+// inline `code`. They live here so Tailwind's content scan sees the
+// classes. Ligatures are off so "==" and ">=" render as typed.
+
+export function MdxLink({ href = "", children }: { href?: string; children?: ReactNode }) {
+  const cls = "text-primary underline underline-offset-2";
+  return href.startsWith("/") ? (
+    <Link href={href} className={cls}>
+      {children}
+    </Link>
+  ) : (
+    <a href={href} target="_blank" rel="noopener noreferrer" className={cls}>
+      {children}
+    </a>
+  );
+}
+
+export function MdxPre({ children }: { children?: ReactNode }) {
+  return (
+    <pre className="my-6 overflow-x-auto rounded-md border border-border bg-card p-4 font-mono text-[13px] leading-relaxed [font-variant-ligatures:none] [&>code]:rounded-none [&>code]:bg-transparent [&>code]:p-0 [&>code]:text-[13px]">
+      {children}
+    </pre>
+  );
+}
+
+export function MdxCode({ children }: { children?: ReactNode }) {
+  return (
+    <code className="rounded-sm bg-subtle px-1 py-0.5 font-mono text-[0.85em] [font-variant-ligatures:none]">
+      {children}
+    </code>
+  );
+}
+
 // -------------------------------------------------------- persona cards
 
 export interface PersonaCard {
