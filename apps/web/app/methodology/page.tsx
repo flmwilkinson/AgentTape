@@ -527,7 +527,7 @@ scaled_roc = clamp(50 + 50 × roc_7d, 0, 100)`}
           03:00 UTC. Every diff is logged with a short narrative.
         </p>
         <ul className="list-disc pl-6">
-          <li><strong>TAPE-100</strong> — top 100 across both kinds.</li>
+          <li><strong>TAPE-100</strong> — top 100 application agents. Foundation models have their own index, FM-50, because the two kinds' scores aren't comparable.</li>
           <li><strong>FM-50</strong> — top 50 foundation models.</li>
           <li>
             <strong>CODE-25</strong> — top 25 coding agents
