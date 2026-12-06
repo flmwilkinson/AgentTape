@@ -59,7 +59,7 @@ export function resolveFaqs(faqs: Faq[], leaders: Leaders): { q: string; a: stri
 }
 
 export const APP_SCORING =
-  "AgentScore is a 0–100 composite of four pillars: adoption (40%), community (30%), quality (20%, from benchmarks where they exist) and momentum (10%). GitHub stars are one adoption signal among many, alongside package downloads, mentions, contributors and release activity. A pillar with no data counts as zero rather than being re-weighted, so thinly documented projects can't score high by accident.";
+  "AgentScore is a 0–100 composite of four pillars: adoption (40%), community (30%), quality (20%, from benchmarks where they exist) and momentum (10%). Within adoption, package installs carry the most weight (45%), then mentions and news (25%), GitHub stars (20%) and an MCP registry listing (10%). A pillar with no data counts at 0.75 times the median for applications, so a project measured at the median still ranks above one with a gap.";
 
 export const CADENCE =
   "Most signals (GitHub, package downloads, Hacker News and Bluesky mentions) refresh hourly; benchmarks and slower sources refresh daily. The index membership rebalances every Monday at 03:00 UTC.";
@@ -104,7 +104,7 @@ export const SEE_THE_DATA =
   " Open any agent to see its score chart and a per-pillar breakdown down to each raw signal; /methodology has the full formula.";
 
 export const FM_SCORING =
-  "Foundation models use five pillars: quality (35%, from benchmarks), adoption (25%), efficiency (20%, cost and speed), momentum (10%) and community (10%). A pillar with no data counts as zero, so only fully rated models can reach 100.";
+  "Foundation models use five pillars: quality (35%, from benchmarks), adoption (25%), efficiency (20%, cost and speed), momentum (10%) and community (10%). A pillar with no data counts at 0.75 times the median for foundation models, so a gap costs a model some points without sinking it.";
 
 export function withYear(text: string): string {
   return text.replace("{year}", String(new Date().getUTCFullYear()));

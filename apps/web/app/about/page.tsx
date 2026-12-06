@@ -236,10 +236,11 @@ export default async function AboutPage() {
             A 0-100 headline backed by four pillars. Weights are
             entity-kind specific — applications and foundation models
             have different "what makes them good" profiles, so they
-            score on different blends. Both sets sum to 1.0. The
-            headline is a flat weighted sum: a missing pillar
-            contributes zero, no redistribution. More evidence wins by
-            construction.
+            score on different blends. Both sets sum to 1.0. A pillar
+            with no data counts at 0.75 times the median for that kind,
+            so a measured pillar at the median still beats an unmeasured
+            one, and each score shows how much of it rests on measured
+            pillars.
           </p>
           <ul className="list-disc pl-6">
             <li>

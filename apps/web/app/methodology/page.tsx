@@ -49,14 +49,14 @@ const PILLARS: PillarStory[] = [
     pillar: "Adoption",
     question: "Is anyone actually using this?",
     app_intro:
-      "Installs, registry presence, real-world distribution. Includes the FM-style breadth signals — GitHub mentions across repos and tech-news coverage — for tools that have become household names.",
+      "Scored in four groups: installs 0.45 (the best of PyPI, npm, crates.io, Docker and Hugging Face, plus 10% of each other channel, so a second registry never lowers the score), GitHub stars 0.20, talk 0.25 (GitHub mentions, tech news, Stack Overflow, Product Hunt) and an MCP registry listing 0.10. A group with no readings drops out and the others are rescaled.",
     app_signals: [
       "Crates.io downloads (90d)",
       "Docker pulls (all time)",
       "GitHub mentions (7d)",
       "GitHub stars",
       "HF downloads (30d)",
-      "MCP registry listed",
+      "MCP registry listed (counts only when listed)",
       "npm weekly",
       "Product Hunt upvotes",
       "PyPI monthly",
@@ -64,7 +64,7 @@ const PILLARS: PillarStory[] = [
       "Tech-news mentions (30d)",
     ],
     fm_intro:
-      "Production traffic and where the model's name shows up across the developer ecosystem. OpenRouter token volume is the closest public proxy for real billable usage.",
+      "Weighted by how directly each signal measures use: OpenRouter token volume 0.40 (the closest public proxy for real billable usage), GitHub repos using the model 0.25, Hugging Face downloads 0.15, and talk 0.20 (Hacker News, Bluesky, GitHub mentions, tech news and stars, averaged). A group with no readings drops out and the others are rescaled, so a closed model is scored on tokens, repos and talk.",
     fm_signals: [
       "Bluesky mentions (7d)",
       "GitHub mentions (7d)",
@@ -329,14 +329,16 @@ export default function MethodologyPage() {
           </div>
         </div>
         <p>
-          A pillar with no signals contributes zero to the headline (no
-          redistribution, no re-normalisation). Less data is a lower
-          ceiling, not a re-weighted average: the most a score can reach
-          is the sum of the weights of the pillars that have data. A
-          foundation model without a Quality rating can't score above
-          65, and an application without one can't pass 80. The Models
-          board lets you click any column header to re-sort by that
-          single pillar.
+          A pillar with no signals counts at 0.75 times the median of
+          that pillar for the agent's kind. Unmeasured is treated as
+          somewhat below typical: not as zero, which made the headline
+          partly a measure of how much data we hold, and not as average,
+          which would reward gaps. A pillar measured at the median still
+          beats an unmeasured one. Coverage, the share of the weight
+          resting on measured pillars, sits alongside every score: a
+          foundation model rated on everything except Quality has 65% coverage.
+          The Models board lets you click any column header to re-sort
+          by that single pillar.
         </p>
 
         {/* ---------- 4. The pillars ---------- */}
@@ -400,7 +402,9 @@ export default function MethodologyPage() {
         <p>
           Three families of formula, applied per signal kind. Each
           produces a 0-100 contribution; the pillar score is the
-          arithmetic mean of available contributions.
+          arithmetic mean of available contributions, except Adoption,
+          which is a weighted mean of signal groups (see the pillar
+          cards above).
         </p>
         <H3>Counts (most signals)</H3>
         <pre className="rounded-md border border-border bg-card p-4 font-mono text-sm leading-relaxed">
@@ -471,11 +475,9 @@ scaled_roc = clamp(50 + 50 × roc_7d, 0, 100)`}
         <H2 id="unrated">6. Why some agents are Unrated</H2>
         <p>
           A pillar with no signals on file is Unrated rather than zero.
-          The pillar's card on an agent page reads "Unrated" (no data),
-          while at the headline level that pillar contributes zero
-          (because the headline is a weighted sum and you can't add an
-          unknown to a sum). The two read like a contradiction; they
-          describe different layers.
+          The pillar's card on an agent page reads "Unrated" (no data).
+          In the headline that pillar counts at 0.75 times the median
+          for the agent's kind, as described under the weights above.
         </p>
         <p>
           Quality has the additional coverage floor — fewer than three

@@ -16,13 +16,16 @@ import type { AgentSummary, ScoreEnvelope } from "@/lib/api-client";
 
 type IndexCandidate = Pick<AgentSummary, "slug" | "name" | "entity_kind" | "facts" | "score">;
 
-// Minimum AgentScore to be indexed. Applications below 25 (about rank
-// 970 of 2,600 with data) are mostly repos with under ~100 stars, flat
-// momentum and default quality. Foundation-model pages carry a facts
-// table (pricing, context, benchmarks), so the bar is lower; below 15
-// they're mostly retired or obscure models with no quality data.
-const MIN_SCORE_APPLICATION = 25;
-const MIN_SCORE_FOUNDATION_MODEL = 15;
+// Minimum AgentScore to be indexed. Since the December 2026 scoring
+// change an unmeasured pillar counts at 0.75 x the kind's median
+// instead of zero, so scores sit higher than before. Applications
+// below 29 (about 1,000 of 2,900 pass, the same count as the old bar
+// of 25) are mostly repos with under ~100 stars and flat momentum.
+// Foundation-model pages carry a facts table (pricing, context,
+// benchmarks), so the bar is lower; below 30 they're mostly retired or
+// obscure models with little traffic.
+const MIN_SCORE_APPLICATION = 29;
+const MIN_SCORE_FOUNDATION_MODEL = 30;
 
 // Has the scorer got real data for this agent at all: an adoption
 // reading or a momentum value? Without either, the page is only the
