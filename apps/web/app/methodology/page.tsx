@@ -52,7 +52,7 @@ const PILLARS: PillarStory[] = [
       "Installs, registry presence, real-world distribution. Includes the FM-style breadth signals — GitHub mentions across repos and tech-news coverage — for tools that have become household names.",
     app_signals: [
       "Crates.io downloads (90d)",
-      "Docker pulls (30d)",
+      "Docker pulls (all time)",
       "GitHub mentions (7d)",
       "GitHub stars",
       "HF downloads (30d)",
@@ -147,9 +147,9 @@ const PILLARS: PillarStory[] = [
       "Not used for applications — apps run on the user's hardware and their cost/speed depends on the model they're configured with, not the tool itself.",
     app_signals: ["— (Application entity kind has no Efficiency pillar)"],
     fm_intro:
-      "Cost from the OpenRouter catalogue, speed via the Artificial Analysis API. Blended $/M tokens (input + output, inverse-anchored so cheaper scores higher) and median output tokens/sec. Lets a buyer see that, say, Claude Opus 4.7 and GPT-5.1 are at similar capability but very different price points.",
+      "Cost from the OpenRouter catalogue, speed via the Artificial Analysis API. Blended price (the mean of the input and output $/M token prices, inverse-anchored so cheaper scores higher) and median output tokens/sec. Free listings have no price reading, so only speed counts for them. Lets a buyer see that, say, Claude Opus 4.7 and GPT-5.1 are at similar capability but very different price points.",
     fm_signals: [
-      "Blended price (input + output $/M tokens, lower is better)",
+      "Blended price (mean of input and output $/M tokens, lower is better)",
       "Median output tokens/sec",
     ],
   },
@@ -331,22 +331,27 @@ export default function MethodologyPage() {
         <p>
           A pillar with no signals contributes zero to the headline (no
           redistribution, no re-normalisation). Less data is a lower
-          ceiling, not a re-weighted average — a 3-pillar FM caps at
-          80, a 4-pillar one at 90, only a fully-rated model can reach
-          100. That keeps coverage honest. Models board lets you
-          click any column header to re-sort by that single pillar.
+          ceiling, not a re-weighted average: the most a score can reach
+          is the sum of the weights of the pillars that have data. A
+          foundation model without a Quality rating can't score above
+          65, and an application without one can't pass 80. The Models
+          board lets you click any column header to re-sort by that
+          single pillar.
         </p>
 
         {/* ---------- 4. The pillars ---------- */}
         <H2 id="pillars">4. The pillars</H2>
         <p>
           What each pillar answers, and the signals that drive it for
-          each entity kind. Signal lists below are the source of truth
-          — they're co-located with the source code in{" "}
+          each entity kind. The lists below mirror{" "}
+          <code className="rounded bg-muted px-1 py-0.5 font-mono text-sm">
+            PILLAR_SOURCES
+          </code>{" "}
+          in{" "}
           <code className="rounded bg-muted px-1 py-0.5 font-mono text-sm">
             apps/scoring/compute.py
-          </code>{" "}
-          and the page renders straight from that list.
+          </code>
+          , which is what the scorer actually uses.
         </p>
         {PILLARS.map((p) => (
           <div
@@ -423,12 +428,15 @@ export default function MethodologyPage() {
         <p>
           Percentile rank is coverage-robust: a model with 5
           benchmarks all at the 95th percentile beats a model with 10
-          benchmarks averaging the 70th. It's also head-to-head
-          consistent — if A strictly beats B on every shared
-          benchmark, A's mean percentile is ≥ B's. The previous
-          formula (mean of normalised scores) failed this: a model
-          could outrank a strictly-better competitor just by having
-          extra easy benchmarks pulling its mean up.
+          benchmarks averaging the 70th. It also stops easy benchmarks
+          from inflating a score, because a high mark on a benchmark
+          most models ace only earns a middling percentile. If two
+          models were tested on the same benchmarks and A beats B on
+          each, A ranks higher. When their benchmark lists differ, the
+          extra benchmarks can still move the order either way. The
+          previous formula (mean of normalised scores) let a model
+          outrank a strictly better competitor just by having extra
+          easy benchmarks pulling its mean up.
         </p>
         <p>
           A coverage floor of three distinct benchmarks is required to
