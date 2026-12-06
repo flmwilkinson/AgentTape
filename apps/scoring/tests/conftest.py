@@ -104,6 +104,8 @@ async def _reset_data(engine: AsyncEngine):
 def settings_with_db(migrated_db, monkeypatch):
     monkeypatch.setenv("DATABASE_URL", _async_url(migrated_db))
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    # Each test seeds its own population; never reuse medians across tests.
+    monkeypatch.setenv("POPULATION_STATS_TTL_SECONDS", "0")
 
     import scoring.db as sdb
 

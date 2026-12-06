@@ -65,6 +65,13 @@ class Settings(BaseSettings):
     weight_fm_community: float = 0.10
     weight_fm_efficiency: float = 0.20
 
+    # An unmeasured pillar counts at this share of the kind's median for
+    # that pillar (0 = counts as zero, the rule before December 2026).
+    missing_pillar_factor: float = 0.75
+    # How long recompute batches reuse the pillar medians. Matches the
+    # heartbeat so the debouncer's small batches don't re-query.
+    population_stats_ttl_seconds: int = 60 * 60
+
     # Legacy single-set weights — kept as a fallback for any callers
     # that still want a single number (eg. unit tests). Prefer the
     # entity-kind specific fields above.

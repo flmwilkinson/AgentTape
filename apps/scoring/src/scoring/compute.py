@@ -17,21 +17,27 @@ the population of other agents. A model with 100k HF downloads
 scores 50 forever, regardless of who else is in the dataset.
 
 Pillar score = arithmetic mean of available scaled signals bound to
-that pillar. If no signals are present for a pillar, the pillar is
-**null** (Unrated). The headline AgentScore is the weight-blended
-mean of the non-null pillars; if all four are null, the agent is
-Unrated as a whole.
+that pillar, except Adoption, which is a weighted mean of signal
+groups (see ADOPTION_GROUPS). If no signals are present for a pillar,
+the pillar is **null** (Unrated).
 
-Pillar source list differs by entity_kind (see PILLAR_SOURCES) but
-the arithmetic is identical, so two scores are directly comparable
-across kinds.
+The headline AgentScore is the weighted sum of the pillars. A pillar
+with no data counts at MISSING_PILLAR_FACTOR times the median of that
+pillar for the agent's kind, so an unmeasured pillar neither counts as
+zero nor as typical. ``coverage`` records the share of the headline
+weight that rests on measured pillars. If every pillar is null, the
+agent is Unrated as a whole.
+
+Pillar source lists and weights differ by entity_kind (see
+PILLAR_SOURCES and pillar_weights), so compare scores within a kind.
 """
 from __future__ import annotations
 
 import json
 import logging
 import math
-from collections.abc import Iterable
+import time
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
@@ -63,14 +69,23 @@ class PillarScores:
     manipulation_resistance: float
     agent_score: float | None
     inputs: dict[str, Any] = field(default_factory=dict)
+    # Share of the headline weight resting on measured pillars, 0–1.
+    # Not stored: the API can derive it from which pillars are null.
+    coverage: float | None = None
 
 
-# Kept for backwards-compat with the recompute call signature; the
-# new formula doesn't actually need population stats but the
-# subscriber/scheduler call passes it.
 @dataclass
 class PopulationStats:
-    placeholder: bool = True
+    """Per-kind pillar medians, used to fill an unmeasured pillar.
+
+    ``pillar_medians[kind][pillar]`` is the median of that pillar among
+    admitted agents of the kind that have it rated. ``kind`` is
+    ``foundation_model`` or ``application`` (every non-model kind uses
+    the application weights). Empty when nothing has been scored yet,
+    in which case a missing pillar counts as zero.
+    """
+
+    pillar_medians: dict[str, dict[str, float]] = field(default_factory=dict)
 
 
 # ----------------------------------------------------------- anchor table
@@ -211,6 +226,121 @@ def scaled_roc(now: float, then: float) -> float:
     return max(0.0, min(100.0, 50.0 + 50.0 * roc))
 
 
+# ---------------------------------------------------------- adoption groups
+
+
+@dataclass(frozen=True)
+class SignalGroup:
+    """Related signals scored as one input to a pillar.
+
+    ``combine`` is ``"mean"`` (average of the signals with a reading) or
+    ``"best"`` (the highest-scoring signal plus BREADTH_BONUS of each
+    other one, capped at 100). ``best`` is for channels that measure the
+    same thing in different places, such as installs from PyPI and npm:
+    a second, smaller channel adds a little and can never lower the
+    group.
+    """
+
+    name: str
+    weight: float
+    sources: tuple[SignalSource, ...]
+    combine: str = "mean"
+
+
+BREADTH_BONUS = 0.1
+"""Share of each non-leading channel's score added in a ``best`` group."""
+
+# Adoption answers "how many people use this?". The groups are weighted
+# by how directly they measure use; a group with no readings drops out
+# and the rest are renormalised. Before December 2026 Adoption was the
+# plain mean of every signal with a reading, so an app with 5,000 stars
+# lost 16 points by also publishing a small PyPI package, and four
+# chatter signals outvoted token volume for foundation models.
+ADOPTION_GROUPS_APPLICATION: tuple[SignalGroup, ...] = (
+    SignalGroup(
+        "installs",
+        0.45,
+        (
+            SignalSource.PYPI_MONTHLY,
+            SignalSource.NPM_WEEKLY,
+            SignalSource.CRATES_DOWNLOADS_90D,
+            SignalSource.DOCKER_PULLS_30D,
+            SignalSource.HF_DOWNLOADS_30D,
+        ),
+        combine="best",
+    ),
+    SignalGroup("stars", 0.20, (SignalSource.GITHUB_STARS,)),
+    SignalGroup(
+        "talk",
+        0.25,
+        (
+            SignalSource.GITHUB_MENTIONS_7D,
+            SignalSource.NEWS_MENTIONS_30D,
+            SignalSource.STACKOVERFLOW_QUESTIONS_7D,
+            SignalSource.PRODUCTHUNT_UPVOTES,
+        ),
+    ),
+    # Listed → 75. Not listed counts as no data (most applications are
+    # not MCP servers; a zero here used to halve their Adoption).
+    SignalGroup("listings", 0.10, (SignalSource.MCP_REGISTRY_LISTED,)),
+)
+
+ADOPTION_GROUPS_FOUNDATION_MODEL: tuple[SignalGroup, ...] = (
+    # Production traffic: the most direct public measure of use.
+    SignalGroup("tokens", 0.40, (SignalSource.OPENROUTER_TOKEN_VOLUME_30D,)),
+    # Repositories naming the model: developers building on it.
+    SignalGroup("repos", 0.25, (SignalSource.GITHUB_REPOS_USING_MODEL,)),
+    # Open-weight downloads; closed models have none and the group drops out.
+    SignalGroup("downloads", 0.15, (SignalSource.HF_DOWNLOADS_30D,)),
+    # Attention rather than use, so one combined share.
+    SignalGroup(
+        "talk",
+        0.20,
+        (
+            SignalSource.HN_MENTIONS_7D,
+            SignalSource.BLUESKY_MENTIONS_7D,
+            SignalSource.GITHUB_MENTIONS_7D,
+            SignalSource.NEWS_MENTIONS_30D,
+            SignalSource.GITHUB_STARS,
+        ),
+    ),
+)
+
+
+def _group_sources(groups: Sequence[SignalGroup]) -> list[SignalSource]:
+    return [src for g in groups for src in g.sources]
+
+
+def combine_groups(
+    scaled_by_source: dict[SignalSource, float],
+    groups: Sequence[SignalGroup],
+) -> tuple[float | None, dict[str, Any]]:
+    """Weighted mean of group scores over the groups that have data.
+
+    ``scaled_by_source`` holds the 0–100 score of every signal with a
+    usable reading. Returns (pillar score or None, per-group summary).
+    """
+    total = 0.0
+    total_weight = 0.0
+    summary: dict[str, Any] = {}
+    for g in groups:
+        values = [scaled_by_source[s] for s in g.sources if s in scaled_by_source]
+        if not values:
+            summary[g.name] = {"weight": g.weight, "status": "no_data"}
+            continue
+        if g.combine == "best":
+            values.sort(reverse=True)
+            score = min(100.0, values[0] + BREADTH_BONUS * sum(values[1:]))
+        else:
+            score = sum(values) / len(values)
+        summary[g.name] = {"weight": g.weight, "score": score}
+        total += g.weight * score
+        total_weight += g.weight
+    if total_weight <= 0:
+        return None, summary
+    return total / total_weight, summary
+
+
 # ----------------------------------------------------------- pillar maps
 
 # Sources that are not collected today are deliberately absent from
@@ -227,26 +357,8 @@ def scaled_roc(now: float, then: float) -> float:
 #     (applications keep it; the arXiv scout sets theirs).
 
 PILLAR_SOURCES_APPLICATION: dict[str, list[SignalSource]] = {
-    "adoption": [
-        SignalSource.CRATES_DOWNLOADS_90D,
-        SignalSource.DOCKER_PULLS_30D,
-        # Cross-repo mentions — same signal that FMs use, equally
-        # informative for apps ("how often is this tool's name
-        # showing up in other codebases this week"). Added in the
-        # pillar-consistency pass alongside Wikipedia views.
-        SignalSource.GITHUB_MENTIONS_7D,
-        SignalSource.GITHUB_STARS,
-        SignalSource.HF_DOWNLOADS_30D,
-        SignalSource.MCP_REGISTRY_LISTED,
-        # Mainstream tech-press coverage. Captures household-name
-        # apps the social signals undercount (e.g. enterprise tools
-        # that aren't on HN much).
-        SignalSource.NEWS_MENTIONS_30D,
-        SignalSource.NPM_WEEKLY,
-        SignalSource.PRODUCTHUNT_UPVOTES,
-        SignalSource.PYPI_MONTHLY,
-        SignalSource.STACKOVERFLOW_QUESTIONS_7D,
-    ],
+    # Scored by group, see ADOPTION_GROUPS_APPLICATION.
+    "adoption": _group_sources(ADOPTION_GROUPS_APPLICATION),
     "quality": [
         SignalSource.BENCHMARK_SCORE,
         SignalSource.GITHUB_FIRST_RESPONSE_HOURS_30D,
@@ -285,27 +397,8 @@ PILLAR_SOURCES_APPLICATION: dict[str, list[SignalSource]] = {
 }
 
 PILLAR_SOURCES_FOUNDATION_MODEL: dict[str, list[SignalSource]] = {
-    "adoption": [
-        SignalSource.BLUESKY_MENTIONS_7D,
-        SignalSource.GITHUB_MENTIONS_7D,
-        # Number of GitHub repos calling this model. The most direct
-        # public answer to "how widely is this model adopted by app
-        # developers". Lives in adoption rather than community
-        # because the user-facing question is "how popular is the
-        # model" — community matters but ecosystem reach matters more.
-        SignalSource.GITHUB_REPOS_USING_MODEL,
-        SignalSource.GITHUB_STARS,
-        SignalSource.HF_DOWNLOADS_30D,
-        SignalSource.HN_MENTIONS_7D,
-        # Tech-press coverage. The household-name signal the GPT/
-        # Claude/Gemini flagships would otherwise undercount on
-        # Hacker News alone.
-        SignalSource.NEWS_MENTIONS_30D,
-        # OpenRouter token volume is the best public proxy for "actual
-        # production traffic" on FMs. Routinely diverges from
-        # benchmark and HF download rankings.
-        SignalSource.OPENROUTER_TOKEN_VOLUME_30D,
-    ],
+    # Scored by group, see ADOPTION_GROUPS_FOUNDATION_MODEL.
+    "adoption": _group_sources(ADOPTION_GROUPS_FOUNDATION_MODEL),
     "quality": [
         # Quality is now BENCHMARK_SCORE only for foundation models.
         # ARXIV_CITATIONS was here previously on the theory that
@@ -357,6 +450,17 @@ def _pillar_sources(entity_kind: str) -> dict[str, list[SignalSource]]:
     if entity_kind == "foundation_model":
         return PILLAR_SOURCES_FOUNDATION_MODEL
     return PILLAR_SOURCES_APPLICATION
+
+
+def _adoption_groups(entity_kind: str) -> tuple[SignalGroup, ...]:
+    if entity_kind == "foundation_model":
+        return ADOPTION_GROUPS_FOUNDATION_MODEL
+    return ADOPTION_GROUPS_APPLICATION
+
+
+def _weight_kind(entity_kind: str) -> str:
+    """Frameworks and MCP servers are scored with the application weights."""
+    return "foundation_model" if entity_kind == "foundation_model" else "application"
 
 
 # ----------------------------------------------------------- DB queries
@@ -639,6 +743,7 @@ async def _pillar_value(
     excluded: set[SignalSource],
     is_momentum: bool,
     benchmark_percentiles: dict[UUID, float | None] | None = None,
+    groups: Sequence[SignalGroup] | None = None,
 ) -> tuple[float | None, dict[str, Any]]:
     """Compute one pillar.
 
@@ -652,9 +757,13 @@ async def _pillar_value(
     uses it as an O(1) dict read instead of running a fresh
     window-function query per agent. Falls back to the per-agent
     SQL when None (preserves single-agent test paths).
+
+    ``groups``, when given, replaces the plain mean with
+    ``combine_groups`` (used for Adoption).
     """
     inputs: dict[str, Any] = {}
     contributions: list[float] = []
+    scaled_by_source: dict[SignalSource, float] = {}
 
     for src in sources:
         if src in excluded:
@@ -681,6 +790,7 @@ async def _pillar_value(
                 "anchor": "benchmark_max_score-normalized",
             }
             contributions.append(contrib)
+            scaled_by_source[src] = contrib
             continue
 
         if is_momentum:
@@ -721,6 +831,10 @@ async def _pillar_value(
         if value is None:
             inputs[src.value] = {"status": "no_data"}
             continue
+        if src == SignalSource.MCP_REGISTRY_LISTED and value <= 0:
+            # Not being an MCP server says nothing about adoption.
+            inputs[src.value] = {"raw": value, "status": "not_listed"}
+            continue
         contrib = scaled(value, src)
         inputs[src.value] = {
             "raw": value,
@@ -728,7 +842,12 @@ async def _pillar_value(
             "anchor": ANCHORS.get(src),
         }
         contributions.append(contrib)
+        scaled_by_source[src] = contrib
 
+    if groups is not None:
+        score, summary = combine_groups(scaled_by_source, groups)
+        inputs["groups"] = summary
+        return score, inputs
     if not contributions:
         return None, inputs
     return sum(contributions) / len(contributions), inputs
@@ -737,11 +856,55 @@ async def _pillar_value(
 # ----------------------------------------------------------- public
 
 
-async def population_stats(session: AsyncSession) -> PopulationStats:
-    """Compatibility shim. The new formula doesn't need population
-    stats — every signal is scaled against an absolute anchor — but
-    the recompute pipeline still passes a stats object around."""
-    return PopulationStats()
+PILLARS: tuple[str, ...] = ("adoption", "quality", "momentum", "community", "efficiency")
+
+_population_cache: tuple[float, PopulationStats] | None = None
+
+
+async def population_stats(
+    session: AsyncSession, max_age_seconds: float = 0
+) -> PopulationStats:
+    """Median of each pillar per kind, over admitted agents rated on it.
+
+    Signals are still scaled against absolute anchors; the medians are
+    only used to fill a pillar an agent has no data for. One query over
+    current_scores. With ``max_age_seconds`` > 0 a result that recent is
+    reused, so the debouncer's frequent small batches don't repeat it.
+    """
+    global _population_cache
+    now = time.monotonic()
+    if (
+        max_age_seconds > 0
+        and _population_cache is not None
+        and now - _population_cache[0] < max_age_seconds
+    ):
+        return _population_cache[1]
+
+    medians_sql = ",\n".join(
+        f"percentile_cont(0.5) WITHIN GROUP (ORDER BY cs.{p}) AS {p}" for p in PILLARS
+    )
+    r = await session.execute(
+        text(
+            f"""
+            SELECT
+                CASE WHEN a.entity_kind = 'foundation_model'
+                     THEN 'foundation_model' ELSE 'application' END AS kind,
+                {medians_sql}
+            FROM current_scores cs
+            JOIN agents a ON a.id = cs.agent_id
+            WHERE a.eligibility_status = 'admitted'
+            GROUP BY 1
+            """
+        )
+    )
+    medians: dict[str, dict[str, float]] = {}
+    for row in r.mappings():
+        medians[str(row["kind"])] = {
+            p: float(row[p]) for p in PILLARS if row[p] is not None
+        }
+    stats = PopulationStats(pillar_medians=medians)
+    _population_cache = (now, stats)
+    return stats
 
 
 async def compute_for_agent(
@@ -772,6 +935,7 @@ async def compute_for_agent(
     adoption, adoption_in = await _pillar_value(
         session, agent_id, "adoption", pillar_map["adoption"], excluded, False,
         benchmark_percentiles=benchmark_percentiles,
+        groups=_adoption_groups(kind),
     )
     quality, quality_in = await _pillar_value(
         session, agent_id, "quality", pillar_map["quality"], excluded, False,
@@ -816,21 +980,22 @@ async def compute_for_agent(
             "manipulation_flags": list(flags or {}),
         },
     )
-    pillars.agent_score = _headline(pillars, settings)
+    weight_kind = _weight_kind(kind)
+    headline = combine_pillars(
+        {p: getattr(pillars, p) for p in PILLARS},
+        pillar_weights(weight_kind, settings),
+        pop.pillar_medians.get(weight_kind, {}),
+        settings.missing_pillar_factor,
+    )
+    pillars.agent_score = headline.score
+    pillars.coverage = headline.coverage
+    pillars.inputs["imputed"] = headline.imputed
+    pillars.inputs["coverage"] = headline.coverage
     return pillars
 
 
-def _headline(pillars: PillarScores, settings: Settings) -> float | None:
-    """Flat weighted sum. Missing pillar contributes zero.
-
-    The "missing = 0" rule does the work: a pillar with no signals
-    contributes nothing, so the maximum any one pillar can buy is its
-    own weight. A 1-pillar agent with Adoption at 100 caps at 40 (its
-    weight × 100). A 4-pillar agent rated 70 across the board reaches
-    70. More data structurally beats less data — no separate
-    multiplier needed.
-
-    Weights are entity-kind specific (see config.Settings):
+def pillar_weights(kind: str, settings: Settings) -> dict[str, float]:
+    """Headline weight of each pillar for ``foundation_model`` or ``application``.
 
         Application    : 0.40 adoption + 0.20 quality
                        + 0.10 momentum + 0.30 community
@@ -838,40 +1003,72 @@ def _headline(pillars: PillarScores, settings: Settings) -> float | None:
                        + 0.10 momentum + 0.10 community
 
     Both sets sum to 1.0 so headlines stay on the 0-100 scale.
-    Applications don't have an efficiency pillar (FM-only) — its
-    weight is 0 so the missing pillar contributes nothing.
-
-    Returns None only when *every* pillar is null — those agents stay
-    unranked and don't pollute the leaderboard with synthetic zeros.
+    Applications have no efficiency pillar, so its weight is 0.
     """
-    kind = pillars.inputs.get("kind", "application")
     if kind == "foundation_model":
-        weights = {
+        return {
             "adoption": settings.weight_fm_adoption,
             "quality": settings.weight_fm_quality,
             "momentum": settings.weight_fm_momentum,
             "community": settings.weight_fm_community,
             "efficiency": settings.weight_fm_efficiency,
         }
-    else:
-        weights = {
-            "adoption": settings.weight_app_adoption,
-            "quality": settings.weight_app_quality,
-            "momentum": settings.weight_app_momentum,
-            "community": settings.weight_app_community,
-            # Applications: efficiency weight=0 so any future signals
-            # in the bucket wouldn't accidentally shift the app score.
-            "efficiency": 0.0,
-        }
-    if all(getattr(pillars, k) is None for k in weights):
-        return None
-    total = 0.0
+    return {
+        "adoption": settings.weight_app_adoption,
+        "quality": settings.weight_app_quality,
+        "momentum": settings.weight_app_momentum,
+        "community": settings.weight_app_community,
+        "efficiency": 0.0,
+    }
+
+
+@dataclass(frozen=True)
+class Headline:
+    score: float | None
+    coverage: float
+    imputed: dict[str, float]
+
+
+def combine_pillars(
+    values: dict[str, float | None],
+    weights: dict[str, float],
+    medians: dict[str, float],
+    missing_factor: float,
+) -> Headline:
+    """Weighted sum of the pillars, filling unmeasured ones.
+
+    A pillar with no data counts at ``missing_factor`` times the kind's
+    median for that pillar. Until December 2026 it counted as zero,
+    which made the headline partly a measure of how much data we had:
+    a heavily used model with one benchmark on file (Quality Unrated)
+    could not pass 65 and ranked below little-used models with full
+    coverage. A factor below 1 keeps measured beating unmeasured at
+    the same level; 0 restores the old rule.
+
+    ``coverage`` is the share of the total weight on measured pillars.
+    Returns a None score only when every pillar is null, so those
+    agents stay off the leaderboard.
+    """
+    if all(values.get(k) is None for k in weights):
+        return Headline(score=None, coverage=0.0, imputed={})
+    total_weight = sum(w for w in weights.values() if w > 0) or 1.0
+    score = 0.0
+    rated = 0.0
+    imputed: dict[str, float] = {}
     for key, w in weights.items():
-        value = getattr(pillars, key)
-        if value is None:
+        if w <= 0:
             continue
-        total += w * value
-    return total
+        value = values.get(key)
+        if value is not None:
+            score += w * value
+            rated += w
+            continue
+        median = medians.get(key)
+        if median is not None and missing_factor > 0:
+            fill = missing_factor * median
+            imputed[key] = fill
+            score += w * fill
+    return Headline(score=score, coverage=rated / total_weight, imputed=imputed)
 
 
 # ----------------------------------------------------------- persist
@@ -981,7 +1178,9 @@ async def recompute_agents(
     settings: Settings | None = None,
 ) -> dict[str, int]:
     settings = settings or get_settings()
-    pop = await population_stats(session)
+    pop = await population_stats(
+        session, max_age_seconds=settings.population_stats_ttl_seconds
+    )
 
     # Precompute mean benchmark percentile per agent in one query
     # rather than running an expensive window-function CTE per agent

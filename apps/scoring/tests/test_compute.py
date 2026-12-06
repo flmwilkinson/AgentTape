@@ -267,3 +267,64 @@ async def test_momentum_ignores_zero_readings(session, settings_with_db, redis_c
     pop = await population_stats(session)
     assert (await compute_for_agent(session, silent, pop, settings_with_db)).momentum is None
     assert (await compute_for_agent(session, fresh, pop, settings_with_db)).momentum == 60.0
+
+
+# ------------------------------------------------- adoption + headline v2
+
+
+async def test_mcp_not_listed_is_no_data(session, settings_with_db):
+    """Not being an MCP server no longer drags Adoption down."""
+    from tests.conftest import add_signal, make_agent  # type: ignore
+
+    plain = await make_agent(session, slug="plain-agent")
+    unlisted = await make_agent(session, slug="unlisted-agent")
+    listed = await make_agent(session, slug="listed-agent")
+    for aid in (plain, unlisted, listed):
+        await add_signal(session, aid, "github_stars", 5_000.0)
+    await add_signal(session, unlisted, "mcp_registry_listed", 0.0)
+    await add_signal(session, listed, "mcp_registry_listed", 1.0)
+    await session.commit()
+
+    pop = await population_stats(session)
+    a_plain = (await compute_for_agent(session, plain, pop, settings_with_db)).adoption
+    a_unlisted = (await compute_for_agent(session, unlisted, pop, settings_with_db)).adoption
+    a_listed = (await compute_for_agent(session, listed, pop, settings_with_db)).adoption
+    assert a_plain is not None and a_listed is not None
+    assert a_unlisted == pytest.approx(a_plain)
+    assert a_listed > a_plain
+
+
+async def test_missing_pillar_filled_from_population_median(
+    session, settings_with_db, redis_client
+):
+    """Once a population is scored, an agent missing Quality is credited
+    0.75 x the median Quality instead of zero, and coverage says so."""
+    from tests.conftest import add_benchmark_result, add_signal, make_agent  # type: ignore
+
+    aids = []
+    for i in range(6):
+        aid = await make_agent(session, slug=f"rated-{i}")
+        aids.append(aid)
+        await add_signal(session, aid, "github_stars", 1_000.0 * (i + 1))
+        for b in ("bench-a", "bench-b", "bench-c"):
+            await add_benchmark_result(session, aid, b, 40.0 + 10 * i)
+    unrated = await make_agent(session, slug="no-benchmarks")
+    await add_signal(session, unrated, "github_stars", 3_000.0)
+    await session.commit()
+
+    # First pass writes the population's pillars; medians come from them.
+    await recompute_agents(session, [*aids, unrated], redis_client, settings_with_db)
+    pop = await population_stats(session)
+    medians = pop.pillar_medians["application"]
+    assert "quality" in medians and "adoption" in medians
+
+    p = await compute_for_agent(session, unrated, pop, settings_with_db)
+    assert p.quality is None and p.adoption is not None
+    expected_fill = settings_with_db.missing_pillar_factor * medians["quality"]
+    assert p.inputs["imputed"]["quality"] == pytest.approx(expected_fill)
+    assert p.coverage is not None and p.coverage < 1.0
+    from scoring.compute import pillar_weights
+
+    weights = pillar_weights("application", settings_with_db)
+    flat = sum(w * (getattr(p, k) or 0.0) for k, w in weights.items())
+    assert p.agent_score == pytest.approx(flat + weights["quality"] * expected_fill)
