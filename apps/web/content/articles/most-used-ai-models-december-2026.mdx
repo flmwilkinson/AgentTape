@@ -207,7 +207,7 @@ the three Claude models grew fastest.
 A plausible reason for the gap is that much Claude usage never passes
 through OpenRouter. Teams that settle on Claude can call Anthropic's API
 or a cloud provider directly. OpenRouter doesn't see that traffic, but
-the model ID still ends up in their code.
+the model ID still ends up in their repositories.
 
 </Prose>
 
@@ -217,8 +217,8 @@ the model ID still ends up in their code.
 
 Token volume and repository counts measure different things. Tokens show
 how much work a model does, and a few heavy apps can produce most of it.
-Repository counts show how many separate projects have written the
-model's ID into their code.
+Repository counts show how many separate projects name the model in
+their name, description or README.
 
 </Prose>
 
@@ -242,7 +242,7 @@ model's ID into their code.
     { model: "DeepSeek V4.1 Flash 1017", traffic: "1", repos: "4,703", change: "+127%" },
     { model: "MiniMax M3.1 Flash", traffic: "9", repos: "2,292", change: "+77%" },
   ]}
-  source="Source: AgentTape, from GitHub code search counts for each model's OpenRouter ID. Counts are approximate."
+  source="Source: AgentTape, from GitHub repository search for each model's ID in repo names, descriptions and READMEs. Counts are approximate."
 />
 
 <Prose>
@@ -397,9 +397,10 @@ benchmarks. A model needs results on at least three benchmarks to get
 one, so 161 of the 371 models with traffic are rated. The full method is
 on the [methodology page](/methodology).
 
-**GitHub repositories** is the number of public repositories GitHub's
-code search returns for a model's OpenRouter ID. Search counts are
-approximate, and short IDs can match unrelated code. We left Step 5 out
+**GitHub repositories** is the number of public repositories whose name,
+description or README mentions the model's ID, from GitHub's repository
+search. Search counts are
+approximate, and short IDs can match unrelated projects. We left Step 5 out
 of the repository figures because its ID returns more than 900,000
 results.
 
