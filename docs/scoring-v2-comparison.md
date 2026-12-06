@@ -343,14 +343,18 @@ the server. Until then the new thresholds would apply to old scores and
 noindex models scoring 15 to 30. So merge and redeploy together:
 
 1. Merge the branch to main.
-2. On the server: `git pull`, then `docker compose -f
-   infra/docker-compose.yml up -d --build scoring`.
-3. The next hourly recompute writes v2 scores. Pillar medians come from
-   stored scores, so the first pass fills gaps using old Adoption
-   medians. The second pass, an hour later, settles.
+2. On the server (`ssh deploy@<server-ip>`, then `cd /opt/agenttape`):
+   `git pull`, then
+   `docker compose -f infra/cloud/docker-compose.cloud.yml up -d --build`.
+3. The scoring service recomputes every agent 20 seconds after it
+   starts. Pillar medians come from stored scores, so that first pass
+   fills gaps using old Adoption medians. Run
+   `docker compose -f infra/cloud/docker-compose.cloud.yml exec scoring python -m scoring.run recompute`
+   a few minutes later to settle it, or wait for the next hourly pass.
 4. FM-50 and TAPE-100 pick up the changes at the Monday 03:00 UTC
    rebalance.
 
-**Rollback.** Setting `MISSING_PILLAR_FACTOR=0` in the server's `.env`
-and restarting scoring restores the old headline rule. The Adoption
-grouping has no switch; reverting the commit undoes it.
+**Rollback.** Setting `MISSING_PILLAR_FACTOR=0` in `/opt/agenttape/.env`
+and running
+`docker compose -f infra/cloud/docker-compose.cloud.yml up -d --force-recreate scoring`
+restores the old headline rule. The Adoption grouping has no switch; reverting the commit undoes it.
