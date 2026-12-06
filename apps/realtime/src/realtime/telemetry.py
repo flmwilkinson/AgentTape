@@ -137,10 +137,11 @@ def setup_tracing(service: str) -> None:
 
     # Inject trace_id / span_id onto every log record.
     try:
-        # Imported via importlib so mypy sees an untyped module (Any):
-        # opentelemetry-instrumentation-logging 0.67b1 dropped the type
-        # annotations on LoggingInstrumentor, which strict mypy rejects
-        # as an untyped call. This passes with typed and untyped releases.
+        # Imported via importlib so mypy sees Any. opentelemetry-instrumentation
+        # 0.67b1 removed the file-level "# type: ignore" from instrumentor.py,
+        # so strict mypy now checks BaseInstrumentor.__new__ (unannotated) and
+        # rejects LoggingInstrumentor() as an untyped call. This passes on
+        # releases before and after that change.
         logging_instr = importlib.import_module("opentelemetry.instrumentation.logging")
         logging_instr.LoggingInstrumentor().instrument(set_logging_format=False)
     except Exception:  # noqa: BLE001
