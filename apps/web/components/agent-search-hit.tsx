@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { formatScore } from "@/lib/format";
+import { formatScore, realDescription } from "@/lib/format";
 import type { AgentSummary } from "@/lib/api-client";
 import { Sparkline } from "@/components/sparkline";
 
@@ -41,7 +41,7 @@ export function AgentSearchHit({
           <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100" />
         </div>
         <div className="truncate text-xs text-muted-foreground">
-          {agent.description ?? agent.github_repo ?? agent.slug}
+          {realDescription(agent.description) ?? agent.github_repo ?? agent.slug}
         </div>
       </div>
       <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">

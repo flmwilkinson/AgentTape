@@ -64,11 +64,27 @@ export function deltaSign(now: number, prior?: number | null): "up" | "down" | "
 // ("opendesk: Control your desktop…", "Anthropic: Claude Haiku 5.5:
 // Claude Haiku 5.5 is…"). Right under the name as the page's h1 that
 // reads as a stutter, so drop the repeated prefix for display.
+// Discovery writes "<name>: discovered AI agent." when a source gave no
+// description (apps/discovery enrichment._description). It's filler, so
+// treat it as no description: don't show it, don't index the page.
+export function isPlaceholderDescription(
+  description: string | null | undefined,
+): boolean {
+  return !description || /(^|:\s*)discovered AI agent\.?\s*$/i.test(description);
+}
+
+// The description to display, or null when it's only the placeholder.
+export function realDescription(
+  description: string | null | undefined,
+): string | null {
+  return isPlaceholderDescription(description) ? null : (description as string);
+}
+
 export function descriptionWithoutName(
   name: string,
   description: string | null | undefined,
 ): string | null {
-  if (!description) return null;
+  if (!description || isPlaceholderDescription(description)) return null;
   const prefix = `${name}:`;
   const rest = description.startsWith(prefix)
     ? description.slice(prefix.length).trim()

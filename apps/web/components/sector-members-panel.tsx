@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import type { AgentSummary } from "@/lib/api-client";
-import { formatScore } from "@/lib/format";
+import { formatScore, realDescription } from "@/lib/format";
 import { CompareTrayToggle } from "@/components/compare-tray";
 import { Dropdown } from "@/components/dropdown";
 import { MobileRankList, type MobileRankItem } from "@/components/mobile-rank-list";
@@ -250,7 +250,7 @@ export function SectorMembersPanel({ members }: Props) {
                           {deployment}
                         </span>
                       )}
-                      {a.description && (
+                      {realDescription(a.description) && (
                         <span className="line-clamp-1 normal-case">
                           {a.description}
                         </span>

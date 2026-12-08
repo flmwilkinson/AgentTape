@@ -87,9 +87,16 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     changeFrequency: "daily",
     priority: 0.6,
   });
+  // Paged by discovery date, not score. Scores change while we page
+  // (the scorer runs hourly, and since scoring v2 many agents tie), so
+  // score-ordered offset paging shifted agents across page boundaries
+  // and silently skipped some: in Dec 2026 about 90 indexable agents
+  // were missing per build. Discovery order only changes when a new
+  // agent is admitted, which lands at the front and can only cause a
+  // duplicate (deduped below), never a skip.
   const listPage = (offset: number) =>
     api.listAgents(
-      { limit: PAGE, offset, sort: "score" },
+      { limit: PAGE, offset, sort: "discovered" },
       { timeoutMs: BUILD ? undefined : 25_000 },
     );
   // Every admitted agent first, then the filter: a "(free)" model tier

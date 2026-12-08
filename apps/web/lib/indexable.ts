@@ -1,4 +1,5 @@
 import type { AgentSummary, ScoreEnvelope } from "@/lib/api-client";
+import { isPlaceholderDescription } from "@/lib/format";
 
 // Which agent pages we ask search engines to index.
 //
@@ -14,7 +15,23 @@ import type { AgentSummary, ScoreEnvelope } from "@/lib/api-client";
 // The same rule drives the page's robots tag (app/agents/[slug]) and
 // the sitemap (app/sitemap.ts), so the two always agree.
 
-type IndexCandidate = Pick<AgentSummary, "slug" | "name" | "entity_kind" | "facts" | "score">;
+type IndexCandidate = Pick<
+  AgentSummary,
+  "slug" | "name" | "description" | "entity_kind" | "facts" | "score"
+>;
+
+// Adult-themed agents (NSFW image tools, "uncensored" model fine-tunes).
+// Google's publisher policies restrict or prohibit sexual content, and a
+// page about an NSFW tool can count against the whole site in an AdSense
+// review, so these are never indexed. "uncensored" is included as a
+// precaution: those fine-tunes are mostly marketed for unfiltered output.
+const ADULT_THEMED =
+  /\b(nsfw|porn\w*|hentai|nude|nudity|erotic\w*|sexual\w*|onlyfans|xxx|deepnude|undress\w*|uncensored)\b/i;
+export function isAdultThemed(
+  a: Pick<AgentSummary, "slug" | "name" | "description">,
+): boolean {
+  return ADULT_THEMED.test(`${a.slug.replace(/-/g, " ")} ${a.name} ${a.description ?? ""}`);
+}
 
 // Minimum AgentScore to be indexed. Since the December 2026 scoring
 // change an unmeasured pillar counts at 0.75 x the kind's median
@@ -73,6 +90,9 @@ export function agentIsIndexable(
   hasPage: (slug: string) => boolean,
 ): boolean {
   if (!agentHasRealSignals(a.score)) return false;
+  // Only a placeholder blurb: the page has nothing written about it.
+  if (isPlaceholderDescription(a.description)) return false;
+  if (isAdultThemed(a)) return false;
   const min =
     a.entity_kind === "foundation_model"
       ? MIN_SCORE_FOUNDATION_MODEL

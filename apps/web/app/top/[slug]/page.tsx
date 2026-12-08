@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { api, ApiError } from "@/lib/api-client";
-import { formatScore } from "@/lib/format";
+import { formatScore, realDescription } from "@/lib/format";
 import { BackLink } from "@/components/back-link";
 import { MoverChip } from "@/components/mover-chip";
 import { RankArrow } from "@/components/rank-arrow";
@@ -361,7 +361,7 @@ export default async function SectorLandingPage({
                   >
                     {c.agent.name}
                   </Link>
-                  {c.agent.description && (
+                  {realDescription(c.agent.description) && (
                     <div className="mt-0.5 line-clamp-1 text-xs text-muted-foreground">
                       {c.agent.description}
                     </div>

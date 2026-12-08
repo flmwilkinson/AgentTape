@@ -191,11 +191,14 @@ async def list_agents(
         params["tag_kind"] = tag_kind
         params["tag_value"] = tag_value
 
+    # The slug tie-breaker makes the order total. Without it, agents with
+    # equal scores (common since scoring v2) came back in arbitrary order,
+    # so offset paging could repeat some agents and skip others.
     sort_clause = {
-        "score": "cs.agent_score DESC NULLS LAST",
-        "discovered": "a.discovered_at DESC",
-        "name": "a.name ASC",
-    }.get(sort, "cs.agent_score DESC NULLS LAST")
+        "score": "cs.agent_score DESC NULLS LAST, a.slug ASC",
+        "discovered": "a.discovered_at DESC, a.slug ASC",
+        "name": "a.name ASC, a.slug ASC",
+    }.get(sort, "cs.agent_score DESC NULLS LAST, a.slug ASC")
 
     sql = f"""
         SELECT {AGENT_COLS}, {SCORE_COLS}, {SCORE_24H_COL}, {RANKS_COLS},

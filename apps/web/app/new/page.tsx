@@ -5,7 +5,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api, type AgentSummary } from "@/lib/api-client";
 import { useWebSocket, type WsFrame } from "@/lib/ws";
-import { formatScore, relativeTime } from "@/lib/format";
+import { formatScore, realDescription, relativeTime } from "@/lib/format";
 import { WatchToggle } from "@/components/watch-toggle";
 
 // /new — the autonomous-discovery brag.
@@ -125,7 +125,7 @@ export default function DiscoveryPage() {
                 {a.name}
               </div>
               <div className="truncate text-xs text-muted-foreground">
-                {a.description ?? a.github_repo ?? a.slug}
+                {realDescription(a.description) ?? a.github_repo ?? a.slug}
               </div>
             </Link>
             <div className="flex flex-col items-end gap-0.5">
