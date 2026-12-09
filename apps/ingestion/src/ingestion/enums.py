@@ -55,6 +55,9 @@ class SignalSource(str, enum.Enum):
     # Migration 0014. Foundation-model Community pillar.
     LMARENA_VOTES = "lmarena_votes"
     HF_DERIVATIVE_MODELS = "hf_derivative_models"
+    # Migration 0015 — USD to run one Artificial Analysis Intelligence
+    # Index task, reasoning tokens included (cost per task, not per token).
+    AA_COST_PER_TASK = "aa_cost_per_task"
 
 
 class EventKind(str, enum.Enum):

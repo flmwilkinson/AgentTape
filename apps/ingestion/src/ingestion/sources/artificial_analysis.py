@@ -37,6 +37,17 @@ Output split:
 
 - **Speed** → ``OUTPUT_TOKENS_PER_SECOND`` signal.
 
+- **Cost per task** → ``AA_COST_PER_TASK`` signal: what AA paid, in
+  USD, to run the model through one Intelligence Index task, reasoning
+  tokens included. Per-token price misleads for reasoning models — a
+  cheap-per-token model that thinks for 10x as long costs more per
+  answer — so Efficiency prefers this over the per-token blend.
+
+API: AA retired ``/api/v2/data/llms/models`` on 4 Nov 2026 (410 Gone);
+the language models now live at ``/api/v2/language/models`` (paid
+tier) and ``/api/v2/language/models/free``, paginated, with the speed
+block moved to ``performance_v3`` and no ``model_creator.slug``.
+
 Attribution required per AA's terms: methodology page links to
 artificialanalysis.ai/methodology/intelligence-benchmarking.
 """
@@ -58,7 +69,15 @@ from ingestion.sources.base import AgentRow, Ingestor, SignalReading
 log = logging.getLogger(__name__)
 
 
-AA_API = "https://artificialanalysis.ai/api/v2/data/llms/models"
+AA_BASE = "https://artificialanalysis.ai/api/v2/language/models"
+# Paid tier first: it's a superset of the free one. A free key gets
+# 401/403 there and falls through to /free.
+AA_ENDPOINTS = (AA_BASE, f"{AA_BASE}/free")
+# Stored as benchmarks.source_url; the methodology page is the stable
+# public reference (AA's terms ask for attribution).
+AA_SOURCE_URL = "https://artificialanalysis.ai/methodology/intelligence-benchmarking"
+# Pages are 200 models (the API's fixed size); 25 is 5,000 models.
+AA_MAX_PAGES = 25
 
 
 # AA response field → (our ``benchmarks.name`` slug, category). When
@@ -94,6 +113,18 @@ BENCHMARK_FIELD_MAP: dict[str, tuple[str, str]] = {
     "evaluations.tau_banking": ("tau-banking", "agentic"),
     "evaluations.ifbench": ("ifbench", "reasoning"),
     "evaluations.lcr": ("aa-lcr", "reasoning"),
+    # /language/models names (Nov 2026). Old and new names both stay
+    # mapped: AA has renamed fields before and the stale name reads
+    # None silently. When both appear they carry the same number.
+    "evaluations.artificial_analysis_agentic_index": (
+        "aa-agentic-index", "agentic",
+    ),
+    "evaluations.gpqa_diamond": ("gpqa-diamond", "reasoning"),
+    "evaluations.hle_diamond": ("hle-diamond", "reasoning"),
+    "evaluations.aa_lcr": ("aa-lcr", "reasoning"),
+    "evaluations.tau2_telecom": ("tau2-bench-telecom", "agentic"),
+    "evaluations.terminalbench_v4_1": ("terminal-bench-4-1", "agentic"),
+    "evaluations.frontiercode_v2_0": ("frontiercode-2-0", "coding"),
 }
 
 # Composite indices are published on 0–100; every other evaluation is
@@ -103,7 +134,19 @@ _PERCENT_SCALE_FIELDS = {
     "evaluations.artificial_analysis_intelligence_index",
     "evaluations.artificial_analysis_coding_index",
     "evaluations.artificial_analysis_math_index",
+    "evaluations.artificial_analysis_agentic_index",
 }
+
+# Speed moved under performance_v3 (mean, not median); the old blocks
+# read null from 10 Dec 2026. First non-null wins.
+SPEED_FIELDS = (
+    "performance_v3.mean_output_tokens_per_second",
+    "performance.median_output_tokens_per_second",
+    "median_output_tokens_per_second",
+)
+COST_PER_TASK_FIELD = (
+    "artificial_analysis_intelligence_index_cost.cost_per_task.total_cost"
+)
 
 
 def _to_percent(field: str, value: Any) -> float | None:
@@ -128,19 +171,28 @@ def _to_percent(field: str, value: Any) -> float | None:
     return round(score, 6)
 
 
-# AA creator slug → our agent-slug prefix(es). Our FM slugs come from
+# AA creator → our agent-slug prefix(es). Our FM slugs come from
 # OpenRouter display names ("Z.ai: GLM 5" → z-ai-glm-5), which name
-# several creators differently from AA.
+# several creators differently from AA. Keys cover both the old
+# ``model_creator.slug`` values and slugs of the display names the
+# new API returns instead.
 _CREATOR_ALIASES: dict[str, tuple[str, ...]] = {
     "alibaba": ("qwen",),
     "zai": ("z-ai",),
     "kimi": ("moonshotai",),
+    "moonshot-ai": ("moonshotai",),
     "aws": ("amazon",),
-    "nous-research": ("nous",),
+    "amazon-web-services": ("amazon",),
+    "nous-research": ("nous", "nousresearch"),
     "ai2": ("allenai",),
+    "allen-institute-for-ai": ("allenai",),
     "bytedance_seed": ("bytedance-seed",),
+    "bytedance": ("bytedance", "bytedance-seed"),
     "xai": ("xai", "spacexai"),
+    "spacexai": ("spacexai", "xai"),
     "mistral": ("mistral", "mistralai"),
+    "mistral-ai": ("mistral", "mistralai"),
+    "liquid-ai": ("liquidai", "liquid"),
 }
 
 # AA lists reasoning-effort variants as separate models ("-xhigh",
@@ -148,6 +200,42 @@ _CREATOR_ALIASES: dict[str, tuple[str, ...]] = {
 # a model, the strongest effort stands in for it.
 _EFFORTS = ("max", "xhigh", "high", "medium", "low", "minimal")
 _EFFORT_SUFFIX = re.compile(r"-(" + "|".join(_EFFORTS) + r")$")
+_NONALNUM = re.compile(r"[^a-z0-9]+")
+
+
+def _slugify(value: str) -> str:
+    return _NONALNUM.sub("-", value.lower()).strip("-")
+
+
+def creator_keys(m: dict[str, Any]) -> list[str]:
+    """Candidate creator slugs for an AA record.
+
+    The retired API had ``model_creator.slug``; the new one only has
+    ``name`` ("Z AI", "Moonshot AI"). Returns the slug if present, the
+    slugified name, and the name with separators dropped
+    ("mistral-ai" → "mistralai"), in that order, de-duplicated.
+    """
+    creator = m.get("model_creator") or {}
+    if not isinstance(creator, dict):
+        return []
+    out: list[str] = []
+    for raw in (creator.get("slug"), creator.get("name")):
+        if not isinstance(raw, str) or not raw.strip():
+            continue
+        slug = _slugify(raw)
+        for key in (raw.strip().lower(), slug, slug.replace("-", "")):
+            if key and key not in out:
+                out.append(key)
+    return out
+
+
+def _prefixes(m: dict[str, Any]) -> list[str]:
+    out: list[str] = []
+    for key in creator_keys(m):
+        for prefix in _CREATOR_ALIASES.get(key, (key,)):
+            if prefix not in out:
+                out.append(prefix)
+    return out
 
 
 def match_models(
@@ -157,39 +245,118 @@ def match_models(
 
     Tries ``{creator}-{slug}`` with creator aliases, then the same with
     ``-preview`` appended (OpenRouter keeps "Preview" in names AA drops).
+    If no creator prefix fits, falls back to the one agent whose slug
+    ends in ``-{slug}``, so a creator renamed on either side doesn't
+    drop the model — only when exactly one agent matches.
     An effort-suffixed AA entry is used only when AA has no plain entry
     for that model, and the strongest effort wins.
     """
-    plain_keys = {
-        f"{(m.get('model_creator') or {}).get('slug')}-{m.get('slug')}".lower()
-        for m in models
-        if isinstance(m, dict)
-    }
-    best: dict[UUID, tuple[int, dict[str, Any]]] = {}
-    for m in models:
-        if not isinstance(m, dict):
-            continue
-        creator = ((m.get("model_creator") or {}).get("slug") or "").lower()
+    records = [m for m in models if isinstance(m, dict)]
+    plain_slugs = {(m.get("slug") or "").lower() for m in records}
+    best: dict[UUID, tuple[int, int, dict[str, Any]]] = {}
+
+    def offer(aid: UUID, fit: int, rank: int, m: dict[str, Any]) -> None:
+        # Lower is better: a creator-prefixed match beats a suffix
+        # match, then a plain entry beats any effort variant.
+        if aid not in best or (fit, rank) < best[aid][:2]:
+            best[aid] = (fit, rank, m)
+
+    for m in records:
         model_slug = (m.get("slug") or "").lower()
-        if not (creator and model_slug):
+        if not model_slug:
             continue
         rank = -1  # exact entries beat any effort variant
         effort = _EFFORT_SUFFIX.search(model_slug)
         if effort:
             base = model_slug[: effort.start()]
-            if f"{creator}-{base}" in plain_keys:
+            if base in plain_slugs:
                 continue  # AA has the plain model; ignore its variants
             model_slug = base
             rank = _EFFORTS.index(effort.group(1))
-        for prefix in _CREATOR_ALIASES.get(creator, (creator,)):
+        found = False
+        for prefix in _prefixes(m):
             for key in (f"{prefix}-{model_slug}", f"{prefix}-{model_slug}-preview"):
                 aid = agent_slugs.get(key)
-                if aid is None:
-                    continue
-                if aid not in best or rank < best[aid][0]:
-                    best[aid] = (rank, m)
+                if aid is not None:
+                    offer(aid, 0, rank, m)
+                    found = True
+                    break
+            if found:
                 break
-    return {aid: m for aid, (_, m) in best.items()}
+        if found or len(model_slug) < 5:
+            continue
+        tails = (f"-{model_slug}", f"-{model_slug}-preview")
+        hits = {aid for slug, aid in agent_slugs.items() if slug.endswith(tails)}
+        if len(hits) == 1:
+            offer(hits.pop(), 1, rank, m)
+    return {aid: m for aid, (_, _, m) in best.items()}
+
+
+def _first_number(m: dict[str, Any], paths: tuple[str, ...]) -> float | None:
+    """First positive numeric value among ``paths``, rounded for dedupe."""
+    for path in paths:
+        raw = _dig(m, path)
+        if raw is None:
+            continue
+        try:
+            value = round(float(raw), 6)
+        except (TypeError, ValueError):
+            continue
+        if value > 0:
+            return value
+    return None
+
+
+async def fetch_models(
+    http: Any, api_key: str
+) -> tuple[list[dict[str, Any]], str] | None:
+    """All AA language models, paging until ``has_more`` is false.
+
+    Returns ``(models, endpoint)`` or None if no endpoint answered.
+    401/402/403 on the paid endpoint moves on to the free one; any
+    other failure stops (a 5xx on /free won't be fixed by retrying).
+    """
+    headers = {"x-api-key": api_key}
+    for url in AA_ENDPOINTS:
+        models: list[dict[str, Any]] = []
+        denied = False
+        for page in range(1, AA_MAX_PAGES + 1):
+            try:
+                r = await http.get(
+                    url,
+                    headers=headers,
+                    params={"page": page},
+                    timeout=60.0,
+                )
+            except Exception as e:  # noqa: BLE001
+                log.warning("artificial_analysis fetch %s failed: %s", url, e)
+                return None
+            if r.status_code in (401, 402, 403) and page == 1:
+                log.info("artificial_analysis: %s returned %d", url, r.status_code)
+                denied = True
+                break
+            if r.status_code != 200:
+                log.warning("artificial_analysis %s returned %d", url, r.status_code)
+                return (models, url) if models else None
+            try:
+                data = r.json()
+            except (ValueError, json.JSONDecodeError):
+                log.warning("artificial_analysis: non-JSON response")
+                return (models, url) if models else None
+            rows = data.get("data") if isinstance(data, dict) else data
+            if not isinstance(rows, list):
+                log.warning("artificial_analysis: unexpected payload shape")
+                return (models, url) if models else None
+            models.extend(m for m in rows if isinstance(m, dict))
+            more = (data.get("pagination") or {}).get("has_more") if isinstance(
+                data, dict
+            ) else False
+            if not more or not rows:
+                break
+        if denied:
+            continue
+        return models, url
+    return None
 
 
 class ArtificialAnalysisIngestor(Ingestor):
@@ -221,27 +388,11 @@ class ArtificialAnalysisIngestor(Ingestor):
             log.info("artificial_analysis: no ARTIFICIAL_ANALYSIS_API_KEY, skipping")
             return {"fetched": 0, "written": 0, "spiked": 0, "changed": 0}
 
-        try:
-            r = await self._http.get(
-                AA_API, headers={"x-api-key": api_key}
-            )
-        except Exception as e:  # noqa: BLE001
-            log.warning("artificial_analysis fetch failed: %s", e)
+        got = await fetch_models(self._http, api_key)
+        if got is None:
             return {"fetched": 0, "written": 0, "spiked": 0, "changed": 0}
-        if r.status_code != 200:
-            log.warning("artificial_analysis returned %d", r.status_code)
-            return {"fetched": 0, "written": 0, "spiked": 0, "changed": 0}
-
-        try:
-            data = r.json()
-        except (ValueError, json.JSONDecodeError):
-            log.warning("artificial_analysis: non-JSON response")
-            return {"fetched": 0, "written": 0, "spiked": 0, "changed": 0}
-
-        models = data.get("data") if isinstance(data, dict) else data
-        if not isinstance(models, list):
-            log.warning("artificial_analysis: unexpected payload shape")
-            return {"fetched": 0, "written": 0, "spiked": 0, "changed": 0}
+        models, endpoint = got
+        log.info("artificial_analysis: %d models from %s", len(models), endpoint)
 
         captured = datetime.now(UTC)
         # Upsert every benchmark row first, in a fixed order, and commit
@@ -253,7 +404,7 @@ class ArtificialAnalysisIngestor(Ingestor):
         bench_ids: dict[str, UUID] = {}
         for bench_slug, category in sorted(set(BENCHMARK_FIELD_MAP.values())):
             bench_ids[bench_slug] = await _ensure_benchmark(
-                session, bench_slug, AA_API, category=category, max_score=100.0
+                session, bench_slug, AA_SOURCE_URL, category=category, max_score=100.0
             )
         await session.commit()
         # Dedupe against priors loaded in two queries up front. The
@@ -262,9 +413,13 @@ class ArtificialAnalysisIngestor(Ingestor):
         # the VPS that took ~20 min and the run died before commit,
         # so no AA data had landed since June.
         prior_results = await _latest_results(session)
-        prior_speed = await _latest_signals(
-            session, SignalSource.OUTPUT_TOKENS_PER_SECOND
-        )
+        prior_signals = {
+            src: await _latest_signals(session, src)
+            for src in (
+                SignalSource.OUTPUT_TOKENS_PER_SECOND,
+                SignalSource.AA_COST_PER_TASK,
+            )
+        }
         results_written = 0
         signals_written = 0
 
@@ -289,26 +444,18 @@ class ArtificialAnalysisIngestor(Ingestor):
                 prior_results[(aid, bid)] = score
                 results_written += 1
 
-            # Efficiency: speed only. Price comes from
-            # OpenRouterPricingIngestor, which covers every OpenRouter
-            # model rather than just the AA-matched ones; writing it
-            # here too would make the two sources overwrite each other.
-            speed = _dig(m, "median_output_tokens_per_second")
-            if speed is not None:
-                try:
-                    speed_f = round(float(speed), 6)
-                except (ValueError, TypeError):
-                    speed_f = 0.0
-                if speed_f > 0 and prior_speed.get(aid) != speed_f:
-                    await _insert_signal(
-                        session,
-                        aid,
-                        SignalSource.OUTPUT_TOKENS_PER_SECOND,
-                        speed_f,
-                        captured,
-                    )
-                    prior_speed[aid] = speed_f
-                    signals_written += 1
+            # Efficiency: speed and cost per task. Per-token price
+            # comes from OpenRouterPricingIngestor, which covers every
+            # OpenRouter model rather than just the AA-matched ones.
+            for src, value in (
+                (SignalSource.OUTPUT_TOKENS_PER_SECOND, _first_number(m, SPEED_FIELDS)),
+                (SignalSource.AA_COST_PER_TASK, _first_number(m, (COST_PER_TASK_FIELD,))),
+            ):
+                if value is None or prior_signals[src].get(aid) == value:
+                    continue
+                await _insert_signal(session, aid, src, value, captured)
+                prior_signals[src][aid] = value
+                signals_written += 1
 
         await session.commit()
         log.info(

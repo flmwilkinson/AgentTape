@@ -328,3 +328,85 @@ async def test_missing_pillar_filled_from_population_median(
     weights = pillar_weights("application", settings_with_db)
     flat = sum(w * (getattr(p, k) or 0.0) for k, w in weights.items())
     assert p.agent_score == pytest.approx(flat + weights["quality"] * expected_fill)
+
+
+# ---------------------------------------------------------- efficiency
+
+
+async def test_efficiency_is_value_against_the_frontier(
+    session, settings_with_db, redis_client
+):
+    """Efficiency compares price with the cheapest model of equal-or-
+    better Quality: the best model isn't punished for costing more than
+    weak ones, and a model priced 10x an equally good one scores ~50."""
+    from tests.conftest import add_benchmark_result, add_signal, make_agent  # type: ignore
+
+    plan = {
+        # slug: (benchmark score, $/M blended, $ per task or None)
+        "frontier": (90.0, 3.0, 1.0),
+        "match": (70.0, 0.3, None),
+        "pricey": (70.0, 3.0, None),
+        "weak": (30.0, 0.01, 0.005),
+    }
+    ids = {}
+    for slug, (bench, price, task) in plan.items():
+        aid = await make_agent(session, slug=slug)
+        await session.execute(
+            text("UPDATE agents SET entity_kind = 'foundation_model' WHERE id = :id"),
+            {"id": aid},
+        )
+        ids[slug] = aid
+        for b in ("fm-a", "fm-b", "fm-c"):
+            await add_benchmark_result(session, aid, b, bench)
+        await add_signal(session, aid, "openrouter_price_blended", price)
+        if task is not None:
+            await add_signal(session, aid, "aa_cost_per_task", task)
+    await session.commit()
+
+    await recompute_agents(session, list(ids.values()), redis_client, settings_with_db)
+    pop = await population_stats(session)
+    got = {
+        slug: await compute_for_agent(session, aid, pop, settings_with_db)
+        for slug, aid in ids.items()
+    }
+    # No speed signal: Efficiency is the value score alone.
+    assert got["frontier"].efficiency == pytest.approx(100.0)
+    assert got["frontier"].inputs["efficiency"]["value"]["basis"] == "aa_cost_per_task"
+    assert got["match"].efficiency == pytest.approx(100.0)
+    assert got["pricey"].efficiency == pytest.approx(50.0)
+    assert got["pricey"].inputs["efficiency"]["value"]["frontier_price"] == (
+        pytest.approx(0.3)
+    )
+    assert got["weak"].efficiency == pytest.approx(100.0)
+
+
+async def test_unbenchmarked_model_cannot_buy_value_with_price(
+    session, settings_with_db, redis_client
+):
+    """No benchmarks: compared at the fill and capped at it, so a model
+    nobody has measured can't top Efficiency by being cheapest."""
+    from tests.conftest import add_benchmark_result, add_signal, make_agent  # type: ignore
+
+    ids = []
+    for i, (bench, price) in enumerate(((80.0, 1.0), (60.0, 0.5), (40.0, 0.2))):
+        aid = await make_agent(session, slug=f"fm-{i}")
+        ids.append(aid)
+        for b in ("fm-a", "fm-b", "fm-c"):
+            await add_benchmark_result(session, aid, b, bench)
+        await add_signal(session, aid, "openrouter_price_blended", price)
+    unknown = await make_agent(session, slug="fm-unknown")
+    await add_signal(session, unknown, "openrouter_price_blended", 0.001)
+    await session.execute(
+        text("UPDATE agents SET entity_kind = 'foundation_model'")
+    )
+    await session.commit()
+
+    await recompute_agents(session, [*ids, unknown], redis_client, settings_with_db)
+    pop = await population_stats(session)
+    p = await compute_for_agent(session, unknown, pop, settings_with_db)
+    fill = settings_with_db.missing_pillar_factor * pop.pillar_medians[
+        "foundation_model"
+    ]["quality"]
+    assert p.quality is None
+    assert p.efficiency == pytest.approx(fill)
+    assert p.inputs["efficiency"]["capped_by_quality"]["uncapped"] == 100.0

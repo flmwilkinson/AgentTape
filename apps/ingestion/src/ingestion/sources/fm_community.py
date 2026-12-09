@@ -250,9 +250,9 @@ def hf_repo_for(
     facts = a.facts if isinstance(a.facts, dict) else {}
     oid = facts.get("openrouter_id")
     if isinstance(oid, str) and oid.strip():
-        repo = by_id.get(oid.strip().lower())
-        if repo:
-            return repo
+        found = by_id.get(oid.strip().lower())
+        if found:
+            return found
     return by_slug.get((a.slug or "").lower())
 
 

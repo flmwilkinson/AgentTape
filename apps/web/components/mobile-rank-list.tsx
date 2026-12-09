@@ -36,6 +36,8 @@ export interface MobileRankItem {
   // composite. Format: short uppercase label + value or "Unrated".
   pillarLabel?: string;
   pillarValue?: number | null;
+  // Preformatted chip value (e.g. a price), shown instead of pillarValue.
+  pillarText?: string;
   // Right-side action toggles. Default: compare + watch.
   showCompare?: boolean;
   showWatch?: boolean;
@@ -114,9 +116,8 @@ export function MobileRankList({ items, className }: Props) {
                 <span className="rounded border border-border bg-subtle/60 px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-wider text-foreground/85">
                   {it.pillarLabel}{" "}
                   <span className="num text-foreground">
-                    {it.pillarValue == null
-                      ? "Unrated"
-                      : it.pillarValue.toFixed(1)}
+                    {it.pillarText ??
+                      (it.pillarValue == null ? "Unrated" : it.pillarValue.toFixed(1))}
                   </span>
                 </span>
               )}

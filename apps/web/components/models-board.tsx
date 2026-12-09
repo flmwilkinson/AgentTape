@@ -5,7 +5,13 @@ import { useMemo, useState, type MouseEventHandler } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { formatScore } from "@/lib/format";
-import { fetchAllModels, type ModelOutput, type ModelRow } from "@/lib/models";
+import {
+  bestValueSlugs,
+  fetchAllModels,
+  formatPrice,
+  type ModelOutput,
+  type ModelRow,
+} from "@/lib/models";
 import { CompareTrayToggle } from "@/components/compare-tray";
 import { Dropdown } from "@/components/dropdown";
 import { MobileRankList, type MobileRankItem } from "@/components/mobile-rank-list";
@@ -80,6 +86,16 @@ const OPENNESS = [
   { v: "open", label: "Open weights" },
   { v: "closed", label: "Closed" },
 ] as const;
+
+const VALUE = [
+  { v: "", label: "All" },
+  { v: "best", label: "Best value" },
+] as const;
+
+const BEST_VALUE_TITLE =
+  "Best value: no model with equal or better Quality (within 2 points) costs less per token";
+const PRICE_TITLE =
+  "Blended $ per million tokens: 7 parts cached input, 2 parts input, 1 part output, from OpenRouter";
 
 // Open-weights families. Conservative — vendors who actually publish
 // model weights / accept self-hosting. Closed providers (OpenAI,
@@ -157,8 +173,9 @@ const VARIANT_LABEL: Record<string, string> = {
   fast: "fast tier",
 };
 
-function labelBitsFor(m: ModelRow): string[] {
-  const bits: string[] = [familyOf(m.slug)];
+function labelBitsFor(m: ModelRow, bestValue = false): string[] {
+  const bits: string[] = bestValue ? ["best value"] : [];
+  bits.push(familyOf(m.slug));
   if (isOpen(m)) bits.push("open");
   if (isFree(m)) bits.push("free");
   if (isReasoning(m)) bits.push("reasoning");
@@ -189,7 +206,8 @@ type SortKey =
   | "adoption"
   | "quality"
   | "momentum"
-  | "efficiency";
+  | "efficiency"
+  | "price";
 
 // Mobile sort pill labels. Kept short so all 5 fit on a 360px-wide
 // phone without scroll. ``rank`` and ``agent_score`` collapse to one
@@ -203,6 +221,7 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: "adoption", label: "Adopt" },
   { key: "quality", label: "Quality" },
   { key: "efficiency", label: "Eff" },
+  { key: "price", label: "Price" },
   { key: "momentum", label: "Mom" },
 ];
 
@@ -214,6 +233,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
   const [reasoning, setReasoning] = useState<string>("");
   const [modality, setModality] = useState<string>("");
   const [openness, setOpenness] = useState<string>("");
+  const [value, setValue] = useState<string>("");
   const [sortBy, setSortBy] = useState<SortKey>("rank");
   // The first rows only, until asked for the rest. All ~680 rendered
   // twice over (table + mobile list) came to 4.4 MB of HTML once the
@@ -258,6 +278,13 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
     return new Map(ranked.map((m, i) => [m.slug, i + 1]));
   }, [all, output]);
 
+  // The tab's price-quality frontier, over its main models whatever
+  // the other filters, so filtering by family doesn't move the marker.
+  const bestValue = useMemo(
+    () => bestValueSlugs(all.filter((m) => isMain(m) && inOutputTab(m, output))),
+    [all, output],
+  );
+
   const filtered = useMemo(() => {
     let out: ModelRow[] = all.filter(
       (m) => inOutputTab(m, output) && (includeHidden || isMain(m)),
@@ -285,6 +312,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
     } else if (openness === "closed") {
       out = out.filter((m) => !isOpen(m));
     }
+    if (value === "best") out = out.filter((m) => bestValue.has(m.slug));
     // Sort. ``rank`` (default) preserves the composite-score
     // ranking that powers the displayed #-column. Pillar sorts
     // (quality / efficiency / etc.) re-rank by that single value
@@ -300,6 +328,13 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
         if (rb != null) return 1;
         return (b.score?.agent_score ?? 0) - (a.score?.agent_score ?? 0);
       }
+      if (sortBy === "price") {
+        // Cheapest first, unpriced last.
+        if (a.price == null && b.price == null) return 0;
+        if (a.price == null) return 1;
+        if (b.price == null) return -1;
+        return a.price - b.price;
+      }
       // Pillar sort: DESC, nulls last.
       const va = a.score?.[sortBy];
       const vb = b.score?.[sortBy];
@@ -309,7 +344,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
       return vb - va;
     });
     return out;
-  }, [all, output, includeHidden, boardRank, family, tier, reasoning, modality, openness, sortBy]);
+  }, [all, output, includeHidden, boardRank, bestValue, family, tier, reasoning, modality, openness, value, sortBy]);
 
   const totalCount = tabCounts[output] ?? 0;
   const visible = showAll ? filtered : filtered.slice(0, INITIAL_ROWS);
@@ -320,6 +355,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
     setReasoning("");
     setModality("");
     setOpenness("");
+    setValue("");
     setIncludeHidden(false);
   }
 
@@ -341,7 +377,8 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
           </Link>
           . Batch, free and TEE tiers, dated snapshots, previews and
           retired models are folded away; &ldquo;Show variants&rdquo;
-          brings them back. The
+          brings them back. &ldquo;Best value&rdquo; marks models that no
+          model of equal or better Quality undercuts on price. The
           flagship index is{" "}
           <Link href="/indexes/fm-50" className="text-primary hover:underline">
             FM-50
@@ -389,7 +426,8 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
         <ToggleGroup label="Openness" value={openness} onChange={setOpenness} options={OPENNESS.map((o) => ({ v: o.v, label: o.label }))} />
         <ToggleGroup label="Pricing" value={tier} onChange={setTier} options={TIERS.map((t) => ({ v: t.v, label: t.label }))} />
         <ToggleGroup label="Mode" value={reasoning} onChange={setReasoning} options={REASONING.map((r) => ({ v: r.v, label: r.label }))} />
-        {(family || tier || reasoning || modality || openness) && (
+        <ToggleGroup label="Value" value={value} onChange={setValue} options={VALUE.map((o) => ({ v: o.v, label: o.label }))} />
+        {(family || tier || reasoning || modality || openness || value) && (
           <button
             type="button"
             onClick={clearAll}
@@ -468,7 +506,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
         <>
         <MobileRankList
           items={visible.map<MobileRankItem>((m) => {
-            const labelBits = labelBitsFor(m);
+            const labelBits = labelBitsFor(m, bestValue.has(m.slug));
             // When the user has chosen a single-pillar sort on mobile,
             // surface that pillar's value next to the AgentScore so
             // the ordering makes visual sense — otherwise a row whose
@@ -482,6 +520,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
               quality: "Q",
               efficiency: "Eff",
               momentum: "Mom",
+              price: "$/M",
             };
             return {
               slug: m.slug,
@@ -492,7 +531,9 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
               delta24h: m.score?.delta_24h ?? null,
               rankDelta24h: m.score?.rank_delta_24h ?? null,
               pillarLabel: pillarKey ? pillarLabelByKey[pillarKey] : undefined,
-              pillarValue: pillarKey ? m.score?.[pillarKey] ?? null : undefined,
+              pillarValue:
+                pillarKey && pillarKey !== "price" ? m.score?.[pillarKey] ?? null : undefined,
+              pillarText: pillarKey === "price" ? formatPrice(m.price) : undefined,
             };
           })}
         />
@@ -528,6 +569,13 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
                   onClick={() => setSortBy(sortBy === "efficiency" ? "rank" : "efficiency")}
                 />
                 <SortableHeader
+                  label="$/M"
+                  className="hidden md:table-cell"
+                  title={`${PRICE_TITLE}. Sort cheapest first`}
+                  active={sortBy === "price"}
+                  onClick={() => setSortBy(sortBy === "price" ? "rank" : "price")}
+                />
+                <SortableHeader
                   label="Momentum"
                   className="hidden lg:table-cell"
                   active={sortBy === "momentum"}
@@ -540,6 +588,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
             <tbody>
               {visible.map((m) => {
                 const labelBits = labelBitsFor(m);
+                const best = bestValue.has(m.slug);
                 const rank = boardRank.get(m.slug);
                 const folded = m.variants.filter((v) => v !== "alias");
                 return (
@@ -561,6 +610,11 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
                         {m.name}
                       </Link>
                       <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
+                        {best && (
+                          <span className="text-primary" title={BEST_VALUE_TITLE}>
+                            best value ·{" "}
+                          </span>
+                        )}
                         {labelBits.join(" · ")}
                         {folded.length > 0 && (
                           <span title="Folded into this row; Show variants lists them">
@@ -603,6 +657,12 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
                       {m.score?.efficiency === null
                         ? "Unrated"
                         : m.score?.efficiency?.toFixed(1) ?? "—"}
+                    </td>
+                    <td
+                      className="px-3 py-2 text-right text-muted-foreground hidden md:table-cell"
+                      title={m.price != null ? PRICE_TITLE : isFree(m) ? "Free" : "No price listed"}
+                    >
+                      {m.price == null && isFree(m) ? "Free" : formatPrice(m.price)}
                     </td>
                     <td className="px-3 py-2 text-right hidden lg:table-cell">
                       {m.score?.momentum === null
@@ -647,11 +707,13 @@ function SortableHeader({
   active,
   onClick,
   className,
+  title,
 }: {
   label: string;
   active: boolean;
   onClick: MouseEventHandler<HTMLButtonElement>;
   className?: string;
+  title?: string;
 }) {
   return (
     <th
@@ -669,7 +731,7 @@ function SortableHeader({
             ? "text-foreground"
             : "hover:text-foreground",
         )}
-        title={`Sort by ${label}`}
+        title={title ?? `Sort by ${label}`}
       >
         {label}
         <span

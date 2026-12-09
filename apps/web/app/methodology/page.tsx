@@ -149,10 +149,11 @@ const PILLARS: PillarStory[] = [
       "Not used for applications — apps run on the user's hardware and their cost/speed depends on the model they're configured with, not the tool itself.",
     app_signals: ["— (Application entity kind has no Efficiency pillar)"],
     fm_intro:
-      "Cost from the OpenRouter catalogue, speed via the Artificial Analysis API. Blended price (the mean of the input and output $/M token prices, inverse-anchored so cheaper scores higher) and median output tokens/sec. Free listings have no price reading, so only speed counts for them. Lets a buyer see that, say, Claude Opus 4.7 and GPT-5.1 are at similar capability but very different price points. Efficiency is capped at the model's Quality: being cheap and fast only counts as far as the model is good, so a small, weak model can't top the pillar on price alone.",
+      "Value for money: what the model costs next to the cheapest model that is at least as good. Price is compared with the cheapest model whose Quality is equal or better (within 2 points), not with a fixed dollar figure, so paying for the best model isn't penalised and paying ten times the price of an equally good model is. Price is cost per task where Artificial Analysis measures it (the dollars to run one Intelligence Index task, reasoning tokens included), because a model that is cheap per token but thinks for ten times as long costs more per answer. Otherwise it is the per-token price from OpenRouter, blended 7 parts cached input, 2 parts input, 1 part output, as agent workloads use. Value is 70% of the pillar and output speed 30%. A model with no price is Unrated here, and one with no benchmarks counts as only as good as the fill, so a low price alone can't top the pillar.",
     fm_signals: [
-      "Blended price (mean of input and output $/M tokens, lower is better)",
-      "Median output tokens/sec",
+      "Cost per Intelligence Index task (Artificial Analysis), against the cheapest equal-or-better model",
+      "Else blended $/M tokens (7 cached input : 2 input : 1 output, OpenRouter), the same way",
+      "Output tokens/sec (Artificial Analysis)",
     ],
   },
 ];
@@ -402,7 +403,7 @@ export default function MethodologyPage() {
         {/* ---------- 5. Scoring formulas ---------- */}
         <H2 id="formulas">5. Scoring formulas</H2>
         <p>
-          Three families of formula, applied per signal kind. Each
+          Four families of formula, applied per signal kind. Each
           produces a 0-100 contribution; the pillar score is the
           arithmetic mean of available contributions, except Adoption,
           which is a weighted mean of signal groups (see the pillar
@@ -460,6 +461,54 @@ export default function MethodologyPage() {
           mid-tier models. Community went from 0.10 to 0.15 once it had
           real data, and Adoption from 0.25 to 0.20.
         </p>
+        <H3>Value (Efficiency pillar)</H3>
+        <pre className="rounded-md border border-border bg-card p-4 font-mono text-sm leading-relaxed">
+{`P*    = cheapest price among models with Quality ≥ Q − 2
+value = clamp(100 + 50 × log₁₀(P* / P), 0, 100)
+Efficiency = 0.7 × value + 0.3 × speed`}
+        </pre>
+        <p>
+          P is the model&apos;s price and Q its Quality. A model on the
+          price–quality frontier scores 100: nothing as good costs less.
+          Paying 10× the cheapest equally good option scores 50; 100×
+          scores 0. Only models with all three benchmarks measured, and
+          a price, define the frontier, so a model with one lucky
+          result can&apos;t mark the rest down. The board&apos;s
+          &ldquo;Best value&rdquo; label is the same test on per-token
+          price.
+        </p>
+        <p>
+          Why relative, not a fixed price: the price of a given level of
+          capability has been falling by between 9× and 900× a year,
+          depending on the level (
+          <a
+            href="https://epoch.ai/data-insights/llm-inference-price-trends"
+            className="text-primary hover:underline"
+          >
+            Epoch AI
+          </a>
+          ), so any fixed &ldquo;$5 per million tokens is average&rdquo;
+          anchor goes stale within months. Why cost per task: the
+          cheaper model per token is often not the cheaper model per
+          answer, because models spend very different numbers of tokens
+          on the same task, reasoning included (
+          <a
+            href="https://artificialanalysis.ai/methodology/intelligence-benchmarking"
+            className="text-primary hover:underline"
+          >
+            Artificial Analysis
+          </a>{" "}
+          publishes the cost per task;{" "}
+          <a
+            href="https://arxiv.org/abs/2504.13359"
+            className="text-primary hover:underline"
+          >
+            cost-of-pass
+          </a>{" "}
+          is the research version of the idea). Until December 2026
+          Efficiency was a fixed $/M anchor plus speed, capped at
+          Quality.
+        </p>
         <H3>Momentum (7-day rate of change)</H3>
         <pre className="rounded-md border border-border bg-card p-4 font-mono text-sm leading-relaxed">
 {`roc_7d     = (now − then) / max(then, 1)
@@ -481,8 +530,8 @@ scaled_roc = clamp(50 + 50 × roc_7d, 0, 100)`}
           <strong>HF trending rank</strong> and{" "}
           <strong>GitHub first-response hours</strong> are inverted:
           lower input = higher score, with the same log shape mirrored.{" "}
-          <strong>Cost (blended price)</strong> is also inverted —
-          cheaper scores higher, anchored at $5/M tokens.
+          <strong>Price</strong> isn&apos;t anchored at all: it is scored
+          against the price&ndash;quality frontier (see Value above).
         </p>
 
         {/* ---------- 6. Unrated ---------- */}

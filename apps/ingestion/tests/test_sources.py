@@ -765,7 +765,8 @@ async def test_openrouter_pricing_blends_and_matches_by_id_or_slug():
     finally:
         await ing.aclose()
     got = {r.agent_id: r.value for r in readings}
-    assert got == {by_id.id: 5.0, by_slug.id: 45.0}
+    # 7:2:1 cache:input:output, no cache price → input stands in.
+    assert got == pytest.approx({by_id.id: 2.6, by_slug.id: 21.0})
     assert all(r.source == SignalSource.OPENROUTER_PRICE_BLENDED for r in readings)
 
 
@@ -812,6 +813,104 @@ def test_aa_to_percent_uses_explicit_scale():
     assert _to_percent("evaluations.aime", 1.25) == 100.0
     assert _to_percent("evaluations.hle", 0) is None  # not yet evaluated
     assert _to_percent("evaluations.hle", None) is None
+
+
+def test_aa_match_models_new_api_creator_names_and_suffix_fallback():
+    """The Nov 2026 API drops model_creator.slug; match on the name,
+    and fall back to a unique slug-suffix match for renamed creators."""
+    from ingestion.sources.artificial_analysis import creator_keys, match_models
+
+    ids = {s: uuid.uuid4() for s in (
+        "z-ai-glm-5-3",
+        "moonshotai-kimi-k3",
+        "mistral-mistral-large-4",
+        "thinking-machines-inkling-2",
+        "openai-gpt-6",
+        "acme-gpt-6",
+    )}
+
+    def named(name: str, slug: str) -> dict[str, Any]:
+        return {"model_creator": {"id": "x", "name": name}, "slug": slug}
+
+    assert creator_keys(named("Z AI", "glm-5-3"))[:2] == ["z ai", "z-ai"]
+    models = [
+        named("Z AI", "glm-5-3"),
+        named("Moonshot AI", "kimi-k3"),
+        named("Mistral", "mistral-large-4"),
+        named("Thinking Machines Lab", "inkling-2"),  # suffix fallback
+        named("Someone Else", "gpt-6"),  # two agents end -gpt-6: skipped
+    ]
+    got = match_models(models, ids)
+    assert got[ids["z-ai-glm-5-3"]]["slug"] == "glm-5-3"
+    assert got[ids["moonshotai-kimi-k3"]]["slug"] == "kimi-k3"
+    assert got[ids["mistral-mistral-large-4"]]["slug"] == "mistral-large-4"
+    assert got[ids["thinking-machines-inkling-2"]]["slug"] == "inkling-2"
+    assert ids["openai-gpt-6"] not in got and ids["acme-gpt-6"] not in got
+
+
+def test_aa_new_field_names_speed_and_cost():
+    from ingestion.sources.artificial_analysis import (
+        BENCHMARK_FIELD_MAP,
+        COST_PER_TASK_FIELD,
+        SPEED_FIELDS,
+        _first_number,
+        _to_percent,
+    )
+
+    assert BENCHMARK_FIELD_MAP["evaluations.gpqa_diamond"][0] == "gpqa-diamond"
+    assert BENCHMARK_FIELD_MAP["evaluations.aa_lcr"][0] == "aa-lcr"
+    agentic = "evaluations.artificial_analysis_agentic_index"
+    assert _to_percent(agentic, 62) == 62.0  # index: already 0-100
+    m = {
+        "performance": {"median_output_tokens_per_second": None},
+        "performance_v3": {"mean_output_tokens_per_second": 88.4},
+        "artificial_analysis_intelligence_index_cost": {
+            "cost_per_task": {"total_cost": 0.4213},
+        },
+    }
+    assert _first_number(m, SPEED_FIELDS) == 88.4
+    assert _first_number(m, (COST_PER_TASK_FIELD,)) == 0.4213
+    old = {"median_output_tokens_per_second": 120.5}
+    assert _first_number(old, SPEED_FIELDS) == 120.5
+    assert _first_number({"performance_v3": {"mean_output_tokens_per_second": 0}},
+                         SPEED_FIELDS) is None
+
+
+async def test_aa_fetch_models_pages_and_falls_back_to_free():
+    from ingestion.sources.artificial_analysis import AA_BASE, fetch_models
+
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        assert request.headers["x-api-key"] == "k"
+        if request.url.path.endswith("/language/models"):
+            return httpx.Response(403, json={"error": "tier"})
+        page = int(request.url.params["page"])
+        return httpx.Response(200, json={
+            "tier": "free",
+            "pagination": {"page": page, "page_size": 200,
+                           "total_pages": 2, "has_more": page < 2},
+            "data": [{"slug": f"m{page}"}],
+        })
+
+    async with _client(handler) as http:
+        got = await fetch_models(http, "k")
+    assert got is not None
+    models, endpoint = got
+    assert endpoint == f"{AA_BASE}/free"
+    assert [m["slug"] for m in models] == ["m1", "m2"]
+    assert len(seen) == 3  # paid denied once, then two free pages
+
+
+async def test_aa_fetch_models_gives_up_on_server_error():
+    from ingestion.sources.artificial_analysis import fetch_models
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(410, json={"error": "gone"})
+
+    async with _client(handler) as http:
+        assert await fetch_models(http, "k") is None
 
 
 # ------------------------------------------------------------ bluesky auth
@@ -1149,3 +1248,23 @@ def test_leaderboard_match_reports_exactness():
     norms = sorted([("qwenqwen38b", a), ("anthropicclaudeopus55", b)], key=lambda x: len(x[0]))
     assert _match_agent("qwen/qwen3-8b", norms) == (a, True)
     assert _match_agent("Qwen/Qwen3-8B-abliterated", norms) == (a, False)
+
+
+# ------------------------------------------------------ openrouter pricing
+
+
+def test_openrouter_blend_is_cache_input_output_7_2_1():
+    from ingestion.sources.openrouter_pricing import _blended_per_million
+
+    # $4 in, $20 out, $0.40 cache read → (7×0.4 + 2×4 + 20) / 10 = 3.08
+    p = {"prompt": "0.000004", "completion": "0.00002", "input_cache_read": "0.0000004"}
+    assert _blended_per_million(p) == pytest.approx(3.08)
+    # No cache price: the 7 cached parts pay the input price.
+    assert _blended_per_million({"prompt": "0.000001", "completion": "0.000005"}) == (
+        pytest.approx(1.4)
+    )
+    # A cache "price" above input is a data error; use input.
+    bad = {"prompt": "0.000001", "completion": "0.000005", "input_cache_read": "0.01"}
+    assert _blended_per_million(bad) == pytest.approx(1.4)
+    assert _blended_per_million({"prompt": "0", "completion": "0"}) is None
+    assert _blended_per_million({"prompt": "-1", "completion": "-1"}) is None

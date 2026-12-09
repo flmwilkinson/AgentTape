@@ -1,9 +1,18 @@
 """openrouter_price_blended — Efficiency pillar cost input for foundation models.
 
 OpenRouter's public ``/api/v1/models`` lists per-token prompt and
-completion prices for every model it serves. We store the blended
-price (mean of input and output, in $ per million tokens), which the
-scorer maps through an inverse log anchor (cheaper = higher).
+completion prices for every model it serves. We store a blended
+price in $ per million tokens, weighted the way Artificial Analysis
+blends since 2026: 7 parts cached input, 2 parts fresh input, 1 part
+output. Agent and coding workloads resend a long, mostly cached prompt
+on every turn, so the cache-read price is most of what they pay; the
+old mean of input and output overweighted output ~5x and ignored
+caching. A model with no cache-read price pays its input price for
+those 7 parts.
+
+Per-token price is the fallback. Efficiency prefers Artificial
+Analysis's cost per task (``aa_cost_per_task``), which also counts how
+many tokens a model spends, reasoning included.
 
 This replaced Artificial Analysis as the price source: AA only covers
 the models it benchmarks, so most of the board sat Unrated on
@@ -39,16 +48,32 @@ def _slug(name: str) -> str:
     return _SLUG_NONALNUM.sub("-", name.lower()).strip("-")[:100]
 
 
-def _blended_per_million(pricing: dict[str, Any]) -> float | None:
+# Artificial Analysis's blend: cache-hit : input : output.
+BLEND_WEIGHTS = (7.0, 2.0, 1.0)
+
+
+def _price(pricing: dict[str, Any], key: str) -> float | None:
     try:
         # float(None) raises TypeError, handled below.
-        prompt = float(cast(Any, pricing.get("prompt")))
-        completion = float(cast(Any, pricing.get("completion")))
+        value = float(cast(Any, pricing.get(key)))
     except (TypeError, ValueError):
         return None
-    if prompt <= 0 or completion <= 0:
+    return value
+
+
+def _blended_per_million(pricing: dict[str, Any]) -> float | None:
+    prompt = _price(pricing, "prompt")
+    completion = _price(pricing, "completion")
+    if prompt is None or completion is None or prompt <= 0 or completion <= 0:
         return None
-    return (prompt + completion) / 2.0 * 1_000_000
+    cached = _price(pricing, "input_cache_read")
+    if cached is None or cached <= 0 or cached > prompt:
+        cached = prompt
+    w_cache, w_input, w_output = BLEND_WEIGHTS
+    blended = (w_cache * cached + w_input * prompt + w_output * completion) / sum(
+        BLEND_WEIGHTS
+    )
+    return blended * 1_000_000
 
 
 class OpenRouterPricingIngestor(Ingestor):

@@ -1,6 +1,9 @@
 """Pure-function tests for the scoring formula (no database needed)."""
 from __future__ import annotations
 
+import math
+from uuid import uuid4
+
 import pytest
 from scoring.compute import (
     ADOPTION_GROUPS_APPLICATION,
@@ -9,12 +12,16 @@ from scoring.compute import (
     MIN_BENCHMARK_COVERAGE,
     PILLAR_SOURCES_APPLICATION,
     PILLAR_SOURCES_FOUNDATION_MODEL,
+    VALUE_BASES,
     benchmark_quality,
+    build_value_frontier,
     cap_efficiency,
     combine_groups,
     combine_pillars,
+    frontier_value,
     pillar_weights,
     scaled,
+    value_score,
 )
 from scoring.config import Settings
 from scoring.enums import SignalSource as S
@@ -285,3 +292,77 @@ def test_benchmark_quality_partial_coverage_pulls_toward_average():
 def test_one_benchmark_cannot_outrank_a_proven_model():
     """Why the floor existed: one LMArena row put a model at 98.1."""
     assert benchmark_quality(1, 98.1) < benchmark_quality(3, 75.0)
+
+
+# ------------------------------------------------------- value frontier
+
+TASK = S.AA_COST_PER_TASK
+TOKEN = S.OPENROUTER_PRICE_BLENDED
+
+
+def test_value_score_is_log_distance_from_frontier():
+    assert value_score(1.0, 1.0) == 100.0
+    assert value_score(0.5, 1.0) == 100.0  # cheaper than the frontier
+    assert value_score(10.0, 1.0) == pytest.approx(50.0)
+    assert value_score(100.0, 1.0) == 0.0
+    assert value_score(1000.0, 1.0) == 0.0
+    assert value_score(3.0, None) == 100.0  # nothing comparable
+
+
+def test_cost_per_task_is_preferred_over_per_token():
+    assert VALUE_BASES[0] == TASK
+
+
+def _frontier():
+    frontier_model, mid, cheap, weak = (uuid4() for _ in range(4))
+    points = {frontier_model: 95.0, mid: 80.0, cheap: 79.0, weak: 40.0}
+    prices = {
+        frontier_model: {TOKEN: 3.0, TASK: 1.20},
+        mid: {TOKEN: 2.0},
+        cheap: {TOKEN: 0.2, TASK: 0.05},
+        weak: {TOKEN: 0.02, TASK: 0.01},
+    }
+    return build_value_frontier(points, prices), (frontier_model, mid, cheap, weak)
+
+
+def test_frontier_model_is_judged_against_peers_not_cheap_models():
+    """Paying for the best has no cheaper equal-or-better alternative."""
+    f, (top, *_rest) = _frontier()
+    score, detail = frontier_value(f, f.prices[top], 95.0, 2.0)
+    assert score == 100.0
+    assert detail["basis"] == TASK.value
+
+
+def test_mid_model_pays_for_a_cheaper_equal_model():
+    """80 vs 79 is inside the tolerance, so the $0.20 model is the bar."""
+    f, (_top, mid, _cheap, _weak) = _frontier()
+    score, detail = frontier_value(f, f.prices[mid], 80.0, 2.0)
+    # No task cost for `mid`: falls back to per-token, 10x the frontier.
+    assert detail["basis"] == TOKEN.value
+    assert detail["frontier_price"] == pytest.approx(0.2)
+    assert score == pytest.approx(50.0)
+    # With no tolerance the 79 model no longer compares, and `mid` is
+    # the cheapest model at 80 or above.
+    assert frontier_value(f, f.prices[mid], 80.0, 0.0)[0] == 100.0
+
+
+def test_task_basis_falls_back_when_no_peer_has_task_cost():
+    f, _ = _frontier()
+    # A model at Quality 85 with a task cost: no 83+ model but the
+    # frontier one has task cost, so it compares on task cost.
+    score, detail = frontier_value(f, {TASK: 2.4, TOKEN: 3.0}, 85.0, 2.0)
+    assert detail["basis"] == TASK.value
+    assert score == pytest.approx(100.0 + 50.0 * math.log10(0.5))
+
+
+def test_no_price_means_no_value():
+    f, _ = _frontier()
+    assert frontier_value(f, {}, 70.0, 2.0) is None
+
+
+def test_unpriced_or_unlisted_models_dont_define_the_frontier():
+    a, b = uuid4(), uuid4()
+    f = build_value_frontier({a: 90.0, b: 90.0}, {a: {TOKEN: 1.0}})
+    assert f.cheapest_at(TOKEN, 90.0, 0.0) == 1.0
+    assert f.cheapest_at(TASK, 90.0, 0.0) is None
+    assert f.cheapest_at(TOKEN, 95.0, 2.0) is None  # better than all

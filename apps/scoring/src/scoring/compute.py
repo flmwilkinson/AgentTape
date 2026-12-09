@@ -30,6 +30,12 @@ agent is Unrated as a whole.
 
 Pillar source lists and weights differ by entity_kind (see
 PILLAR_SOURCES and pillar_weights), so compare scores within a kind.
+
+Efficiency (foundation models) is the exception to absolute anchors.
+It is value for money: a model's price against the cheapest model of
+equal-or-better measured Quality (``ValueFrontier``), because the price
+of a fixed level of capability falls by 10x or more a year and any
+fixed $/M anchor goes stale.
 """
 from __future__ import annotations
 
@@ -37,6 +43,7 @@ import json
 import logging
 import math
 import time
+from bisect import bisect_left
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -158,11 +165,13 @@ ANCHORS: dict[SignalSource, float] = {
     # global firehose for the same agent.
     SignalSource.MASTODON_MENTIONS_7D: 5,
     # Migration 0012 — FM Efficiency signals.
-    # Blended price per million tokens. Inverse-anchored via the
-    # special case in scaled(): cheaper = higher. $5/M = score 50
-    # (mid-tier flagships like Claude Sonnet/GPT-4o land here);
-    # $0.50/M = score ~80 (commodity models); $25+/M = score ~25.
-    SignalSource.OPENROUTER_PRICE_BLENDED: 5,
+    # Blended price per million tokens (7:2:1 cache:input:output since
+    # December 2026). Only used with EFFICIENCY_VALUE_FRONTIER=false.
+    # Inverse-anchored via the special case in scaled(): cheaper =
+    # higher. $1.50/M = score 50 (mid-tier flagships like Claude
+    # Sonnet land here on the cache-weighted blend); $0.20/M ≈ 90,
+    # $5/M ≈ 0.
+    SignalSource.OPENROUTER_PRICE_BLENDED: 1.5,
     # Output tokens per second — higher = better. Anchor at 50
     # tok/s = score 50. A frontier model serving at ~150 tok/s
     # lands ~75; a slow cloud model at 20 tok/s lands ~30.
@@ -206,9 +215,9 @@ def scaled(value: float, source: SignalSource) -> float:
             min(100.0, 100.0 - 50.0 * math.log10(value + 1) / math.log10(anchor + 1)),
         )
     if source == SignalSource.OPENROUTER_PRICE_BLENDED:
-        # Inverted: cheaper = higher. $0/M ≈ 100, $5/M = 50, $50/M ≈ 0.
+        # Inverted: cheaper = higher. $0/M ≈ 100, $1.50/M = 50.
         # Same mirrored log curve as github_first_response_hours.
-        anchor = ANCHORS.get(source, 5.0)
+        anchor = ANCHORS.get(source, 1.5)
         if value <= 0:
             return 100.0
         return max(
@@ -458,15 +467,13 @@ PILLAR_SOURCES_FOUNDATION_MODEL: dict[str, list[SignalSource]] = {
     # of here, so each signal lives in one pillar.
     "community": _group_sources(COMMUNITY_GROUPS_FOUNDATION_MODEL),
     "efficiency": [
-        # FM-only fifth pillar. Captures production-fit:
-        # how cheap and how fast does this model serve at scale?
-        # Both signals sourced from the Artificial Analysis API
-        # (canonical reference for LLM economics).
-        # Price uses an inverse log anchor in scaled() — cheaper
-        # scores higher. Tokens/sec uses the standard log curve —
-        # faster scores higher. Both are independent of capability,
-        # which is why this is a separate pillar rather than
-        # rolled into Quality.
+        # FM-only fifth pillar. With EFFICIENCY_VALUE_FRONTIER (the
+        # default) it is scored by _efficiency_value instead: price
+        # (cost per task, else per-token) against the cheapest model
+        # of equal-or-better Quality, plus speed. This list is the
+        # fixed-anchor fallback: price through the inverse log anchor
+        # in scaled() (cheaper = higher), tokens/sec through the
+        # standard curve (faster = higher).
         SignalSource.OPENROUTER_PRICE_BLENDED,
         SignalSource.OUTPUT_TOKENS_PER_SECOND,
     ],
@@ -591,6 +598,7 @@ def benchmark_quality(
 async def _all_agent_benchmark_percentiles(
     session: AsyncSession,
     partial: bool = True,
+    coverage: dict[UUID, int] | None = None,
 ) -> dict[UUID, float | None]:
     """Mean benchmark percentile rank for every agent in ONE query.
 
@@ -608,6 +616,8 @@ async def _all_agent_benchmark_percentiles(
     Returns a map ``agent_id → quality_or_None`` via
     ``benchmark_quality``: agents below ``MIN_BENCHMARK_COVERAGE`` are
     filled toward the 50th percentile (``partial``) or left None.
+    ``coverage``, when given, is filled with each agent's benchmark
+    count (the value frontier only trusts full coverage).
     """
     r = await session.execute(
         text(
@@ -639,6 +649,8 @@ async def _all_agent_benchmark_percentiles(
     for row in r:
         agent_id, n, mean_pct = row[0], row[1], row[2]
         out[agent_id] = benchmark_quality(n, mean_pct, partial)
+        if coverage is not None:
+            coverage[agent_id] = int(n or 0)
     return out
 
 
@@ -715,6 +727,230 @@ async def _agent_benchmark_score(
         return None
     n, mean_pct = row[0], row[1]
     return benchmark_quality(n, mean_pct, partial)
+
+
+# ------------------------------------------------------------ value
+
+
+# Price bases for the value score, preferred first. Cost per task
+# counts the tokens a model actually spends (reasoning included), so it
+# can reverse a per-token ranking: a model cheap per token that thinks
+# for 10x as long costs more per answer. Per-token is the fallback
+# because it covers every OpenRouter model, not just AA's.
+VALUE_BASES: tuple[SignalSource, ...] = (
+    SignalSource.AA_COST_PER_TASK,
+    SignalSource.OPENROUTER_PRICE_BLENDED,
+)
+
+
+@dataclass
+class ValueFrontier:
+    """Cheapest price available at or above each Quality level.
+
+    Built once per recompute batch from every admitted foundation model
+    with full benchmark coverage. ``curves[basis]`` is ``(qualities,
+    cheapest)`` sorted by quality, where ``cheapest[i]`` is the lowest
+    price among models scoring at least ``qualities[i]`` — the
+    price-quality Pareto frontier as a staircase. ``prices`` holds each
+    foundation model's own latest price per basis.
+    """
+
+    curves: dict[SignalSource, tuple[list[float], list[float]]] = field(
+        default_factory=dict
+    )
+    prices: dict[UUID, dict[SignalSource, float]] = field(default_factory=dict)
+
+    def cheapest_at(
+        self, basis: SignalSource, quality: float, tolerance: float
+    ) -> float | None:
+        """Lowest price among models with Quality >= ``quality - tolerance``.
+
+        None when no measured model is that good: this one is ahead of
+        everything comparable, so it is on the frontier.
+        """
+        qualities, cheapest = self.curves.get(basis, ([], []))
+        i = bisect_left(qualities, quality - tolerance)
+        return cheapest[i] if i < len(qualities) else None
+
+
+def build_value_frontier(
+    points: dict[UUID, float],
+    prices: dict[UUID, dict[SignalSource, float]],
+) -> ValueFrontier:
+    """Frontier from ``points`` (agent → measured Quality of the models
+    trusted to define it) and every model's ``prices``."""
+    curves: dict[SignalSource, tuple[list[float], list[float]]] = {}
+    for basis in VALUE_BASES:
+        pairs = sorted(
+            (q, prices[aid][basis])
+            for aid, q in points.items()
+            if prices.get(aid, {}).get(basis, 0) > 0
+        )
+        qualities = [q for q, _ in pairs]
+        cheapest = [p for _, p in pairs]
+        for i in range(len(cheapest) - 2, -1, -1):
+            cheapest[i] = min(cheapest[i], cheapest[i + 1])
+        curves[basis] = (qualities, cheapest)
+    return ValueFrontier(curves=curves, prices=prices)
+
+
+def value_score(price: float, cheapest: float | None) -> float:
+    """100 on the frontier, minus 50 per 10x above the cheapest
+    equal-or-better model: 10x = 50, 100x = 0."""
+    if cheapest is None or price <= cheapest:
+        return 100.0
+    return max(0.0, min(100.0, 100.0 + 50.0 * math.log10(cheapest / price)))
+
+
+def frontier_value(
+    frontier: ValueFrontier,
+    prices: dict[SignalSource, float],
+    quality: float,
+    tolerance: float,
+) -> tuple[float, dict[str, Any]] | None:
+    """Value score on the first basis that has both a price for this
+    model and a comparable model on the frontier. None without a price.
+    """
+    priced = [(b, prices[b]) for b in VALUE_BASES if prices.get(b, 0) > 0]
+    if not priced:
+        return None
+    for basis, price in priced:
+        cheapest = frontier.cheapest_at(basis, quality, tolerance)
+        if cheapest is not None:
+            score = value_score(price, cheapest)
+            return score, {
+                "basis": basis.value,
+                "price": price,
+                "frontier_price": cheapest,
+                "times_frontier": price / cheapest,
+                "scaled": score,
+            }
+    basis, price = priced[0]
+    return 100.0, {
+        "basis": basis.value,
+        "price": price,
+        "frontier_price": None,
+        "scaled": 100.0,
+        "note": "no equal-or-better model measured",
+    }
+
+
+async def load_value_frontier(
+    session: AsyncSession,
+    benchmark_percentiles: dict[UUID, float | None] | None = None,
+    coverage: dict[UUID, int] | None = None,
+    partial: bool = True,
+) -> ValueFrontier:
+    """Latest prices for every foundation model, in one query, and the
+    frontier over admitted ones with full benchmark coverage.
+
+    Models below ``MIN_BENCHMARK_COVERAGE`` don't define it: their
+    Quality is part prior, and one cheap model with a single lucky
+    benchmark would mark every model below it down.
+    """
+    if benchmark_percentiles is None or coverage is None:
+        coverage = {}
+        benchmark_percentiles = await _all_agent_benchmark_percentiles(
+            session, partial, coverage
+        )
+    r = await session.execute(
+        text(
+            """
+            SELECT DISTINCT ON (s.agent_id, s.source)
+                s.agent_id,
+                s.source::text AS source,
+                s.value::float AS value,
+                a.eligibility_status = 'admitted' AS admitted
+            FROM signals s
+            JOIN agents a ON a.id = s.agent_id
+            WHERE a.entity_kind = 'foundation_model'
+              AND s.source IN ('aa_cost_per_task', 'openrouter_price_blended')
+            ORDER BY s.agent_id, s.source, s.captured_at DESC
+            """
+        )
+    )
+    prices: dict[UUID, dict[SignalSource, float]] = {}
+    admitted: set[UUID] = set()
+    for row in r.mappings():
+        if row["value"] is None or row["value"] <= 0:
+            continue
+        prices.setdefault(row["agent_id"], {})[SignalSource(row["source"])] = float(
+            row["value"]
+        )
+        if row["admitted"]:
+            admitted.add(row["agent_id"])
+    points = {
+        aid: q
+        for aid, q in benchmark_percentiles.items()
+        if q is not None
+        and aid in admitted
+        and coverage.get(aid, 0) >= MIN_BENCHMARK_COVERAGE
+    }
+    return build_value_frontier(points, prices)
+
+
+async def _efficiency_value(
+    session: AsyncSession,
+    agent_id: UUID,
+    excluded: set[SignalSource],
+    quality: float | None,
+    median_quality: float | None,
+    frontier: ValueFrontier,
+    settings: Settings,
+) -> tuple[float | None, dict[str, Any]]:
+    """Efficiency as value for money, plus a share of speed.
+
+    The model is placed on the Quality axis by its measured Quality, or
+    by the headline's fill for an unmeasured one (``missing_pillar_factor``
+    x median), so no data on capability can't buy a frontier position.
+    No price means no value measure: the pillar is Unrated.
+    """
+    inputs: dict[str, Any] = {}
+    prices: dict[SignalSource, float] = {}
+    for basis in VALUE_BASES:
+        raw = frontier.prices.get(agent_id, {}).get(basis)
+        if basis in excluded:
+            inputs[basis.value] = {"status": "excluded"}
+        elif raw is None:
+            inputs[basis.value] = {"status": "no_data"}
+        else:
+            prices[basis] = raw
+            inputs[basis.value] = {"raw": raw}
+
+    position, measured = quality, quality is not None
+    if position is None and median_quality is not None and settings.missing_pillar_factor > 0:
+        position = settings.missing_pillar_factor * median_quality
+    value: float | None = None
+    if position is not None:
+        got = frontier_value(frontier, prices, position, settings.value_quality_tolerance)
+        if got is not None:
+            value, detail = got
+            detail["quality_position"] = position
+            detail["quality_measured"] = measured
+            inputs["value"] = detail
+
+    speed: float | None = None
+    speed_src = SignalSource.OUTPUT_TOKENS_PER_SECOND
+    if speed_src in excluded:
+        inputs[speed_src.value] = {"status": "excluded"}
+    else:
+        raw_speed = await _latest_value(session, agent_id, speed_src)
+        if raw_speed is None:
+            inputs[speed_src.value] = {"status": "no_data"}
+        else:
+            speed = scaled(raw_speed, speed_src)
+            inputs[speed_src.value] = {
+                "raw": raw_speed,
+                "scaled": speed,
+                "anchor": ANCHORS.get(speed_src),
+            }
+
+    if value is None:
+        return None, inputs
+    if speed is None:
+        return value, inputs
+    w = max(0.0, min(1.0, settings.efficiency_value_weight))
+    return w * value + (1.0 - w) * speed, inputs
 
 
 async def _agent_kind(session: AsyncSession, agent_id: UUID) -> str:
@@ -970,6 +1206,7 @@ async def compute_for_agent(
     pop: PopulationStats,
     settings: Settings | None = None,
     benchmark_percentiles: dict[UUID, float | None] | None = None,
+    value_frontier: ValueFrontier | None = None,
 ) -> PillarScores:
     """Compute the headline + pillar scores for one agent.
 
@@ -978,7 +1215,9 @@ async def compute_for_agent(
     many agents (the heartbeat, the debouncer flush) should compute
     it once with ``_all_agent_benchmark_percentiles`` and pass it in
     so the Quality pillar is an O(1) dict read per agent instead of
-    a full window-function query per agent.
+    a full window-function query per agent. ``value_frontier`` is the
+    same idea for Efficiency (``load_value_frontier``); without it a
+    foundation model loads one itself.
     """
     settings = settings or get_settings()
     flags = _active_flags(
@@ -1007,26 +1246,44 @@ async def compute_for_agent(
         benchmark_percentiles=benchmark_percentiles,
         groups=_community_groups(kind),
     )
-    # FM-only 5th pillar — empty list for applications returns None
-    # which is the correct Unrated state, not a fake zero.
-    efficiency, efficiency_in = await _pillar_value(
-        session,
-        agent_id,
-        "efficiency",
-        pillar_map.get("efficiency", []),
-        excluded,
-        False,
-        benchmark_percentiles=benchmark_percentiles,
-    )
     weight_kind = _weight_kind(kind)
-    if settings.efficiency_capped_by_quality:
-        efficiency = cap_efficiency(
-            efficiency,
-            quality,
-            pop.pillar_medians.get(weight_kind, {}).get("quality"),
-            settings.missing_pillar_factor,
-            efficiency_in,
+    median_quality = pop.pillar_medians.get(weight_kind, {}).get("quality")
+    if settings.efficiency_value_frontier and kind == "foundation_model":
+        if value_frontier is None:
+            value_frontier = await load_value_frontier(
+                session, partial=settings.quality_partial_coverage
+            )
+        efficiency, efficiency_in = await _efficiency_value(
+            session, agent_id, excluded, quality, median_quality,
+            value_frontier, settings,
         )
+        if quality is None:
+            # No benchmarks: being cheap shows value only for as much
+            # capability as the fill assumes, as in fixed-anchor mode.
+            efficiency = cap_efficiency(
+                efficiency, None, median_quality,
+                settings.missing_pillar_factor, efficiency_in,
+            )
+    else:
+        # Fixed anchors. FM-only 5th pillar — empty list for
+        # applications returns None: Unrated, not a fake zero.
+        efficiency, efficiency_in = await _pillar_value(
+            session,
+            agent_id,
+            "efficiency",
+            pillar_map.get("efficiency", []),
+            excluded,
+            False,
+            benchmark_percentiles=benchmark_percentiles,
+        )
+        if settings.efficiency_capped_by_quality:
+            efficiency = cap_efficiency(
+                efficiency,
+                quality,
+                median_quality,
+                settings.missing_pillar_factor,
+                efficiency_in,
+            )
 
     pillars = PillarScores(
         adoption=adoption,
@@ -1285,8 +1542,15 @@ async def recompute_agents(
     # below. Burned the Neon free-tier compute budget when this was
     # per-agent (96 / 100 CU-hours in 22 days). One query per batch
     # is essentially free.
+    coverage: dict[UUID, int] = {}
     benchmark_percentiles = await _all_agent_benchmark_percentiles(
-        session, settings.quality_partial_coverage
+        session, settings.quality_partial_coverage, coverage
+    )
+    # Same for Efficiency's price-quality frontier: one query a batch.
+    value_frontier = (
+        await load_value_frontier(session, benchmark_percentiles, coverage)
+        if settings.efficiency_value_frontier
+        else None
     )
 
     written = 0
@@ -1298,6 +1562,7 @@ async def recompute_agents(
         pillars = await compute_for_agent(
             session, aid, pop, settings,
             benchmark_percentiles=benchmark_percentiles,
+            value_frontier=value_frontier,
         )
         if pillars.agent_score is None:
             unrated += 1

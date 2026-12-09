@@ -68,8 +68,19 @@ class Settings(BaseSettings):
     weight_fm_community: float = 0.15
     weight_fm_efficiency: float = 0.10
 
-    # Efficiency can't exceed Quality (compute.cap_efficiency).
-    # EFFICIENCY_CAPPED_BY_QUALITY=false restores price and speed alone.
+    # Efficiency is value for money: price against the cheapest model
+    # of equal-or-better measured Quality (compute.ValueFrontier), not
+    # against a fixed $/M anchor. Cost per task (AA) is preferred over
+    # per-token price. EFFICIENCY_VALUE_FRONTIER=false restores the
+    # fixed anchors, capped at Quality as below.
+    efficiency_value_frontier: bool = True
+    # "Equal or better" allows this many Quality points of noise, so a
+    # model isn't judged against one that is cheaper but scored lower.
+    value_quality_tolerance: float = 2.0
+    # Efficiency = this share of value + the rest speed (tokens/s).
+    efficiency_value_weight: float = 0.7
+    # Fixed-anchor mode only: Efficiency can't exceed Quality
+    # (compute.cap_efficiency). False there is price and speed alone.
     efficiency_capped_by_quality: bool = True
     # Below three benchmarks, missing ones count as the 50th percentile
     # (compute.benchmark_quality). QUALITY_PARTIAL_COVERAGE=false leaves

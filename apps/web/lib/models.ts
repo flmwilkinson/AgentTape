@@ -38,6 +38,9 @@ export type ModelRow = Pick<AgentSummary, "id" | "slug" | "name" | "facts" | "sc
   base: string | null;
   // On a main row: the variant tiers folded into it.
   variants: string[];
+  // Blended $ per million tokens from the catalogue (see blendedPrice),
+  // or null when free, unpriced or not in the catalogue.
+  price: number | null;
 };
 
 type CatalogueEntry = {
@@ -46,7 +49,64 @@ type CatalogueEntry = {
   is_open_weight?: boolean;
   supported_parameters?: string[];
   reasoning?: unknown;
+  pricing?: { prompt?: string; completion?: string; input_cache_read?: string };
 };
+
+// Artificial Analysis's blend: 7 parts cached input, 2 parts fresh
+// input, 1 part output. Agent and coding workloads resend a long,
+// mostly cached prompt every turn, so the cache-read price is most of
+// what they pay. A model without a cache price pays input for those 7
+// parts. Same rule as the ingestion's openrouter_pricing, so the board
+// shows the price Efficiency is scored on.
+export function blendedPrice(pricing: CatalogueEntry["pricing"]): number | null {
+  const prompt = Number(pricing?.prompt);
+  const completion = Number(pricing?.completion);
+  if (!(prompt > 0) || !(completion > 0)) return null;
+  let cached = Number(pricing?.input_cache_read);
+  if (!(cached > 0) || cached > prompt) cached = prompt;
+  return ((7 * cached + 2 * prompt + completion) / 10) * 1_000_000;
+}
+
+// The price-quality frontier: models no model of equal-or-better
+// Quality undercuts on price. "Equal" allows ``tolerance`` points of
+// Quality, as the scorer does, so a model isn't called poor value next
+// to one that is cheaper but scored a little lower. Pass the rows to
+// compare (one output's main models); unscored or unpriced rows are
+// left out.
+export function bestValueSlugs(rows: ModelRow[], tolerance = 2): Set<string> {
+  const priced: { slug: string; q: number; p: number }[] = [];
+  for (const m of rows) {
+    const q = m.score?.quality;
+    if (m.price != null && q != null) priced.push({ slug: m.slug, q, p: m.price });
+  }
+  priced.sort((a, b) => a.q - b.q);
+  // cheapest[i] = lowest price among models at or above priced[i].q
+  const cheapest = priced.map((x) => x.p);
+  for (let i = cheapest.length - 2; i >= 0; i--) {
+    cheapest[i] = Math.min(cheapest[i], cheapest[i + 1]);
+  }
+  const out = new Set<string>();
+  for (const x of priced) {
+    // First model with Quality >= x.q - tolerance (binary search).
+    let lo = 0;
+    let hi = priced.length;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (priced[mid].q < x.q - tolerance) lo = mid + 1;
+      else hi = mid;
+    }
+    if (x.p <= cheapest[lo]) out.add(x.slug);
+  }
+  return out;
+}
+
+// "$12", "$2.94", "$0.20", "$0.069": two significant figures below $0.10.
+export function formatPrice(price: number | null): string {
+  if (price == null) return "—";
+  if (price >= 10) return `$${price.toFixed(0)}`;
+  if (price >= 0.1) return `$${price.toFixed(2)}`;
+  return `$${Number(price.toPrecision(2))}`;
+}
 
 const CATALOGUE = "https://openrouter.ai/api/v1/models";
 
@@ -142,6 +202,9 @@ export function classifyModels(
       variant,
       base,
       variants: [],
+      // The row's own listing: a ":free" row is free even when its
+      // paid stem is in the catalogue.
+      price: blendedPrice(served.get(id)?.pricing),
     };
   });
 

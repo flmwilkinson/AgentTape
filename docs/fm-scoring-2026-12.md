@@ -31,6 +31,10 @@ Four problems with how foundation models were ranked, and what changed.
 
 ### Efficiency is capped at Quality (`compute.cap_efficiency`)
 
+Superseded the same day by value against the price–quality frontier (see
+"Value-based pricing" below). The cap is still used for models with no
+benchmarks, and in fixed-anchor mode.
+
 Being cheap and fast counts only as far as the model is good. Qwen2.5 7B
 (Quality 52, Efficiency 96) now reads Efficiency 52. With no Quality on
 file, the cap is the fill the headline uses for a missing Quality.
@@ -127,6 +131,112 @@ Fable 5.2 #274 → #103, Gemini 4 Neon #250 → #76. They stay below models
 with full data because one benchmark earns partial credit only. Their
 LMArena ratings will also be re-read under the category fix.
 
+## Value-based pricing (Efficiency, second change)
+
+How the people who price and compare LLMs think about value, and what we
+took from each:
+
+- **Cost per task, not per token.** Artificial Analysis publishes what it
+  costs to run each model through one Intelligence Index task, reasoning
+  tokens included
+  ([methodology](https://artificialanalysis.ai/methodology/intelligence-benchmarking)).
+  A model that is cheap per token but thinks for ten times as long costs
+  more per answer, so per-token rankings and per-task rankings often
+  disagree. The research version is cost-of-pass, the expected cost of
+  one correct answer ([arXiv 2504.13359](https://arxiv.org/abs/2504.13359)).
+- **Value is relative to the frontier.** Cost-of-pass compares each model
+  with the cheapest model that achieves the same result. OpenRouter's
+  advice is the same in practice: set the quality bar, then take the
+  cheapest model that clears it by more than the run-to-run noise.
+- **Fixed price anchors go stale.** The price of a given capability level
+  falls by 9x to 900x a year depending on the level
+  ([Epoch AI](https://epoch.ai/data-insights/llm-inference-price-trends)).
+  Our "$5/M scores 50" anchor would mark every model as cheap within a
+  year.
+- **Blend prices the way agents spend.** Artificial Analysis now blends
+  7 parts cached input, 2 parts input, 1 part output (it used 3 input : 1
+  output before). Agents resend a long, mostly cached prompt every turn.
+  Our blend was the plain mean of input and output, which weighted output
+  about five times too heavily and ignored caching.
+
+### What changed
+
+- **Artificial Analysis ingestor rebuilt** (`sources/artificial_analysis.py`).
+  AA retired `/api/v2/data/llms/models` on 4 Nov 2026 and it returns
+  410 Gone, so **no AA benchmarks or speeds had landed since then**. This
+  is most of why 119 current text models have no benchmarks. The ingestor
+  now reads `/api/v2/language/models` (falling back to `/free` for a
+  free-tier key), pages through it, reads both the old and new evaluation
+  names, takes speed from `performance_v3`, and matches creators by name,
+  since the new API has no creator slug. It also stores cost per task as
+  a new signal, `aa_cost_per_task` (migration 0015).
+- **Per-token blend is 7:2:1** (`sources/openrouter_pricing.py`). A model
+  with no cache price pays its input price for the cached parts. Claude
+  Opus 5.5 goes from $12/M to $2.94/M, and Qwen3.6 Plus (no cache price)
+  from $1.14/M to $0.49/M.
+- **Efficiency is value against the frontier** (`compute.ValueFrontier`,
+  setting `EFFICIENCY_VALUE_FRONTIER`, on by default):
+
+  ```
+  P*    = cheapest price among models with Quality >= Q - 2
+  value = clamp(100 + 50 * log10(P* / P), 0, 100)
+  Efficiency = 0.7 * value + 0.3 * speed
+  ```
+
+  On the frontier scores 100, 10x the cheapest equally good option 50,
+  100x 0. Price is cost per task where AA has it, else the per-token
+  blend, each compared within its own population. Only admitted models
+  with three or more benchmarks and a price define the frontier, so one
+  lucky benchmark can't mark everyone down. A model with no benchmarks
+  is placed at the Quality fill and capped there, as before. No price
+  means Efficiency is Unrated. The frontier is built once per recompute
+  batch in one query.
+- **Board** (`lib/models.ts`, `components/models-board.tsx`): a `$/M`
+  column (the same 7:2:1 blend, sortable cheapest first), a "best value"
+  label on models no equal-or-better model undercuts, and a "Best value"
+  filter.
+- **Methodology page** explains the formula and links the sources.
+
+### Effect
+
+The live snapshot has no cost per task (there is no Artificial Analysis
+key in the development environment), so this is per-token only. On the 9 Dec data the text
+frontier is 9 models: Claude Opus 5.5 ($2.94), Claude Sonnet 5.5 ($1.47),
+MiMo-V2.6-Pro ($0.18), Claude Haiku 5.5 ($0.077), GLM 5.3 Flash ($0.069),
+MiniMax M3.1 Flash, DeepSeek V4 Flash, Ling 3.0 Flash VL and Ling 3.0
+Flash.
+
+| # | With the cap | Score | With value | Score | Quality | Eff (cap) | Eff (value) | Rank with cap |
+|---|---|---|---|---|---|---|---|---|
+| 1 | Claude Sonnet 5.5 | 73.9 | Claude Sonnet 5.5 | 77.3 | 94 | 54 | 89 | 1 |
+| 2 | Claude Opus 5.5 | 72.3 | Claude Opus 5.5 | 76.7 | 99 | 43 | 87 | 2 |
+| 3 | GLM 5.3 Flash | 72.0 | Claude Fable 5.1 | 74.0 | 98 | 29 | 73 | 8 |
+| 4 | GPT-5.6 Luna | 70.7 | GLM 5.3 Flash | 71.7 | 82 | 74 | 70 | 3 |
+| 5 | GLM 5.3 | 70.6 | Gemini 3.8 Flash | 70.0 | 90 | 64 | 69 | 9 |
+| 6 | DeepSeek V4.1 Flash | 70.2 | DeepSeek V4.1 Flash | 69.6 | 83 | 81 | 74 | 6 |
+| 7 | Qwen3.8 27B | 70.0 | Muse Spark 1.3 | 69.5 | 91 | 61 | 65 | 10 |
+| 8 | Claude Fable 5.1 | 69.7 | GPT-5.6 Luna | 69.3 | 83 | 72 | 58 | 4 |
+| 9 | Gemini 3.8 Flash | 69.4 | Claude Opus 5 | 69.1 | 92 | 36 | 38 | 11 |
+| 10 | Muse Spark 1.3 | 69.0 | GLM 5.3 | 69.1 | 86 | 70 | 54 | 5 |
+| 11 | Claude Opus 5 | 68.9 | Qwen3.8 27B | 68.6 | 76 | 64 | 49 | 7 |
+| 12 | Muse Wonder | 67.7 | MiMo-V2.6-Pro | 68.6 | 92 | 66 | 84 | 15 |
+| 13 | GPT-6.1 Sol | 67.4 | Gemini 3.7 Flash | 68.1 | 89 | 67 | 74 | 14 |
+| 14 | Gemini 3.7 Flash | 67.4 | GPT-6.1 Sol | 67.8 | 89 | 50 | 54 | 13 |
+| 15 | MiMo-V2.6-Pro | 66.8 | Muse Wonder | 67.8 | 91 | 45 | 46 | 12 |
+| 16 | Gemini 4 Argon | 66.8 | Gemini 4 Argon | 66.9 | 94 | 42 | 44 | 16 |
+| 17 | Muse Spark 1.2 | 66.5 | Grok 4.6 | 66.3 | 88 | 54 | 55 | 21 |
+| 18 | Gemini 3.6 Flash | 66.4 | DeepSeek V4 Flash | 66.2 | 72 | 72 | 85 | 31 |
+| 19 | Claude Haiku 5.5 | 66.3 | Claude Haiku 5.5 | 65.6 | 85 | 81 | 74 | 19 |
+| 20 | GPT-5.6 Sol | 66.3 | GPT-6 Luna | 65.2 | 81 | 77 | 71 | 25 |
+
+Speeds were backed out of today's Efficiency, so treat the last digit as
+approximate. 17 of the top 20 are the same models; the mean move across
+the text board is 14 places, mostly in the long tail. The best models are
+no longer marked down for costing more than weak ones (Opus 5.5
+Efficiency 43 → 87), while a model priced far above an equally good one
+is (GPT-5.6 Sol at $4.79/M against DeepSeek V4.1 Flash at $0.025/M for
+the same Quality: 34 → 16).
+
 ## What is still weak
 
 - **Benchmark coverage.** 119 of the 296 current text models have no
@@ -138,6 +248,16 @@ LMArena ratings will also be re-read under the category fix.
   gap is about 15 Community points (about 2 headline points).
 - **Retired models still have scores and pages.** The board hides them;
   the scorer, the FM-50 index and the sitemap don't know yet.
+- **The new AA client is tested on recorded responses only.** There is
+  no Artificial Analysis key in the development environment. Check the
+  first run's log line, `artificial_analysis: N models from <endpoint>`.
+  If nothing was fetched, check the key at artificialanalysis.ai. Cost
+  per task needs it.
+- **Quality is general.** The frontier uses one Quality number. A model
+  that is poor value overall can be the best value for coding. Per-task
+  frontiers (coding, agentic) would need Quality per category first.
+- **Image and audio models** are priced per token like text models, which
+  says little about what an image costs.
 
 ## Rolling back
 
@@ -145,8 +265,12 @@ Each part is a setting on the scoring service. Set in the environment and
 restart, then recompute:
 
 - `WEIGHT_FM_ADOPTION=0.25 WEIGHT_FM_QUALITY=0.35 WEIGHT_FM_EFFICIENCY=0.20 WEIGHT_FM_COMMUNITY=0.10`
-- `EFFICIENCY_CAPPED_BY_QUALITY=false`
+- `EFFICIENCY_VALUE_FRONTIER=false` (fixed $/M anchor plus speed, capped
+  at Quality; the anchor is now $1.50/M to suit the 7:2:1 blend)
+- `EFFICIENCY_CAPPED_BY_QUALITY=false` (with the line above: no cap)
 - `QUALITY_PARTIAL_COVERAGE=false`
+- `VALUE_QUALITY_TOLERANCE` (default 2) and `EFFICIENCY_VALUE_WEIGHT`
+  (default 0.7) tune the frontier.
 
 The Community ingestors can be left running; with the old weights
 Community counts 10%.
@@ -166,7 +290,10 @@ docker compose -f infra/cloud/docker-compose.cloud.yml up -d --build
 docker compose -f infra/cloud/docker-compose.cloud.yml exec ingestion python -m ingestion.run lmarena_votes
 docker compose -f infra/cloud/docker-compose.cloud.yml exec ingestion python -m ingestion.run hf_model_hub
 docker compose -f infra/cloud/docker-compose.cloud.yml exec ingestion python -m ingestion.run fm_leaderboards
+# Value pricing: re-read prices on the 7:2:1 blend and pull AA again
+docker compose -f infra/cloud/docker-compose.cloud.yml exec ingestion python -m ingestion.run openrouter_price_blended
+docker compose -f infra/cloud/docker-compose.cloud.yml exec ingestion python -m ingestion.run artificial_analysis
 docker compose -f infra/cloud/docker-compose.cloud.yml exec scoring python -m scoring.run recompute
 ```
 
-`up` runs migration 0014 before the services start.
+`up` runs migrations 0014 and 0015 before the services start.

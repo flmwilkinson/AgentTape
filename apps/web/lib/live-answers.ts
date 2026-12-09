@@ -104,7 +104,7 @@ export const SEE_THE_DATA =
   " Open any agent to see its score chart and a per-pillar breakdown down to each raw signal; /methodology has the full formula.";
 
 export const FM_SCORING =
-  "Foundation models use five pillars: quality (45%, from benchmarks), adoption (20%), community (15%, LMArena votes and models built on open weights), efficiency (10%, cost and speed, capped at quality) and momentum (10%). A pillar with no data counts at 0.75 times the median for foundation models, so a gap costs a model some points without sinking it.";
+  "Foundation models use five pillars: quality (45%, from benchmarks), adoption (20%), community (15%, LMArena votes and models built on open weights), efficiency (10%, price against the cheapest equally good model, plus speed) and momentum (10%). A pillar with no data counts at 0.75 times the median for foundation models, so a gap costs a model some points without sinking it.";
 
 export function withYear(text: string): string {
   return text.replace("{year}", String(new Date().getUTCFullYear()));

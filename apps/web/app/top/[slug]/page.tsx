@@ -125,7 +125,7 @@ const SECTORS: SectorDef[] = [
       { q: "What is the best foundation model right now?", a: bestNow("foundation model") },
       {
         q: "Which LLM is best for building AI agents?",
-        a: "For agents, look past headline benchmarks to reliable tool calling, a long enough context window for your task, and cost per token, since agents make many calls per task. Each model's page here shows its quality, efficiency and adoption scores, and the Compare page puts two models side by side.",
+        a: "For agents, look past headline benchmarks to reliable tool calling, a long enough context window for your task, and cost per task rather than per token: agents make many calls per task, cached prompts make input cheap, and reasoning models spend very different numbers of tokens on the same job. Each model's page here shows its quality, efficiency and adoption scores, and the Compare page puts two models side by side.",
       },
       {
         q: "Should I use Claude, GPT or Gemini?",
