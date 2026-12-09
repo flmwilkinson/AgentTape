@@ -75,12 +75,19 @@ LEADERBOARDS: list[_Leaderboard] = [
     # lmsys → lmarena-ai also reshaped the schema; correct path is
     # config=text&split=latest. Schema columns: model_name + rating
     # (verified live, ~70 rows on the latest snapshot date).
+    #
+    # The split repeats every model once per category (overall,
+    # coding, creative writing, ... ~11k rows), each with its own
+    # rating, and the pager stopped at 5,000 rows. A model's
+    # benchmark row ended up holding whichever category came last.
+    # ``/filter`` on category = 'overall' reads one row per entry.
     _Leaderboard(
         name="lmarena",
         url=(
-            "https://datasets-server.huggingface.co/rows"
+            "https://datasets-server.huggingface.co/filter"
             "?dataset=lmarena-ai%2Fleaderboard-dataset"
             "&config=text&split=latest"
+            "&where=%22category%22%3D%27overall%27"
         ),
         # Elo is unbounded in theory but in practice clusters in
         # 800-1500 for live frontier models. We anchor max_score at
@@ -273,16 +280,29 @@ def _find_agent_for_name(
     each, attempt an exact normalised hit first, then a substring
     hit. Return as soon as anything matches.
     """
+    hit = _match_agent(name, sorted_agent_norms)
+    return hit[0] if hit else None
+
+
+def _match_agent(
+    name: str,
+    sorted_agent_norms: list[tuple[str, UUID]],
+) -> tuple[UUID, bool] | None:
+    """``_find_agent_for_name`` plus whether the hit was exact.
+
+    A substring hit is weaker: "Qwen3-8B-abliterated" on the Open LLM
+    Leaderboard lands on Qwen3-8B that way.
+    """
     for cand in _name_variants(name):
         norm = _normalize(cand)
         if len(norm) < 6:
             continue
         for agent_norm, aid in sorted_agent_norms:
             if norm == agent_norm:
-                return aid
+                return aid, True
         for agent_norm, aid in sorted_agent_norms:
             if norm in agent_norm or agent_norm in norm:
-                return aid
+                return aid, False
     return None
 
 
@@ -359,11 +379,32 @@ class FMLeaderboardsIngestor(Ingestor):
                 log.warning("leaderboard %s fetch failed: %s", board.name, e)
                 rows = []
 
-            matched = 0
+            # One score per model per board: its best entry. Several
+            # rows land on one model ("Claude Opus 5.5" and "Claude
+            # Opus 5.5 (High)" on LMArena, one row per harness on
+            # SWE-bench), and each write replaced the last, so the
+            # stored score was whichever row came last, usually the
+            # lowest-ranked one.
+            # An exact name match outranks a substring one, so a
+            # fine-tune's row can't stand in for its base model's.
+            best: dict[UUID, float] = {}
+            exact: dict[UUID, bool] = {}
             for model_name, score in rows:
-                aid = _find_agent_for_name(model_name, agent_norms)
-                if aid is None:
+                hit = _match_agent(model_name, agent_norms)
+                if hit is None:
                     continue
+                aid, is_exact = hit
+                prior_exact = exact.get(aid)
+                if (
+                    prior_exact is None
+                    or (is_exact and not prior_exact)
+                    or (is_exact == prior_exact and score > best[aid])
+                ):
+                    best[aid] = score
+                    exact[aid] = is_exact
+
+            matched = 0
+            for aid, score in best.items():
                 # _upsert_result now insert-on-change: returns False
                 # when the score is unchanged from the last reading.
                 # Count matched whether or not we wrote — match rate

@@ -35,9 +35,11 @@ from ingestion.sources import (
     GoogleTrendsScoreIngestor,
     HFDownloads30dIngestor,
     HFLikesIngestor,
+    HFModelHubIngestor,
     HFTrendingRankIngestor,
     HNMentions7dIngestor,
     Ingestor,
+    LMArenaVotesIngestor,
     MCPRegistryListedIngestor,
     NewsMentionsIngestor,
     NPMWeeklyIngestor,
@@ -95,6 +97,11 @@ SLOW: list[type[Ingestor]] = [
     ArxivIngestor,
     ProductHuntUpvotesIngestor,
     FMLeaderboardsIngestor,
+    # Foundation-model Community: LMArena vote counts (every model)
+    # and Hugging Face likes / downloads / derivative models (open
+    # weights, repo found through OpenRouter's hugging_face_id).
+    LMArenaVotesIngestor,
+    HFModelHubIngestor,
     # Artificial Analysis API — canonical FM source. Writes
     # benchmark_results for ~15 canonical benchmarks (Intelligence
     # Index components + key individual evals) AND the two new

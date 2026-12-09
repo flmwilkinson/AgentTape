@@ -95,6 +95,12 @@ class SignalSource(str, enum.Enum):
     # large instances. Sister signal to bluesky_mentions_7d, captures
     # the FOSS-aligned slice of the AI conversation.
     MASTODON_MENTIONS_7D = "mastodon_mentions_7d"
+    # Migration 0012. FM Efficiency pillar — cost and speed.
+    OPENROUTER_PRICE_BLENDED = "openrouter_price_blended"
+    OUTPUT_TOKENS_PER_SECOND = "output_tokens_per_second"
+    # Migration 0014. FM Community pillar.
+    LMARENA_VOTES = "lmarena_votes"
+    HF_DERIVATIVE_MODELS = "hf_derivative_models"
 
 
 class EventKind(str, enum.Enum):

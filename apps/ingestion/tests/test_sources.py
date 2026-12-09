@@ -1011,3 +1011,141 @@ async def test_news_gdelt_stops_after_consecutive_failures(monkeypatch):
     assert readings == []
     # 15 agents x (first try + one retry), then the breaker trips.
     assert calls["gdelt"] == nm.GDELT_MAX_CONSECUTIVE_FAILURES * 2
+
+
+# ------------------------------------------------------- FM community
+
+
+def _fm(slug: str, **overrides: Any) -> AgentRow:
+    return _agent(
+        slug=slug, name=slug, github_repo=None, entity_kind="foundation_model", **overrides
+    )
+
+
+def _arena_page(rows: list[tuple[str, float]]) -> dict[str, Any]:
+    return {
+        "num_rows_total": len(rows),
+        "rows": [
+            {"row": {"model_name": n, "vote_count": v, "category": "overall"}}
+            for n, v in rows
+        ],
+    }
+
+
+def test_arena_name_matching_is_strict():
+    from ingestion.sources.fm_community import fm_name_index, match_arena_name
+
+    opus = _fm("anthropic-claude-opus-5-5")
+    gpt = _fm("openai-gpt-5-5")
+    gpt_batch = _fm("openai-gpt-5-5-batch")
+    large = _fm("mistral-large")
+    qwen = _fm("qwen-qwen3-8-max-0902")
+    app = _agent(slug="claude-opus-5-5-wrapper")
+    idx = fm_name_index([opus, gpt, gpt_batch, large, qwen, app])
+
+    assert match_arena_name("Claude Opus 5.5 (High)", idx) == opus.id
+    assert match_arena_name("Claude Opus 5.5", idx) == opus.id
+    # Short names are fine: they must be the tail of a slug.
+    assert match_arena_name("GPT-5.5", idx) == gpt.id
+    # A dated snapshot slug answers to the undated arena name.
+    assert match_arena_name("Qwen3.8-Max", idx) == qwen.id
+    # Our slug inside a longer arena name is a different model.
+    assert match_arena_name("Mistral Large 3", idx) is None
+    assert match_arena_name("Some Unknown Model", idx) is None
+
+
+async def test_lmarena_votes_sum_a_models_entries():
+    from ingestion.sources.fm_community import LMArenaVotesIngestor
+
+    opus = _fm("anthropic-claude-opus-5-5")
+    gpt = _fm("openai-gpt-5-5")
+    app = _agent(slug="openai-gpt-5-5-tool")
+    seen: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(str(request.url))
+        return httpx.Response(200, json=_arena_page([
+            ("Claude Opus 5.5 (High)", 12_000),
+            ("Claude Opus 5.5", 7_000),
+            ("GPT-5.5", 40_000),
+            ("Nobody's Model", 999),
+        ]))
+
+    ing = LMArenaVotesIngestor(Settings(), http=_client(handler))
+    try:
+        readings = await ing.fetch([opus, gpt, app])
+    finally:
+        await ing.aclose()
+    got = {r.agent_id: r.value for r in readings}
+    assert got == {opus.id: 19_000.0, gpt.id: 40_000.0}
+    assert all(r.source == SignalSource.LMARENA_VOTES for r in readings)
+    # Only the overall category is read.
+    assert "category" in seen[0] and "overall" in seen[0]
+
+
+async def test_lmarena_votes_tolerate_a_failed_fetch():
+    from ingestion.sources.fm_community import LMArenaVotesIngestor
+
+    ing = LMArenaVotesIngestor(
+        Settings(), http=_client(lambda r: httpx.Response(503))
+    )
+    try:
+        assert await ing.fetch([_fm("openai-gpt-5-5")]) == []
+    finally:
+        await ing.aclose()
+
+
+async def test_hf_model_hub_reads_repo_from_openrouter():
+    from ingestion.sources.fm_community import HFModelHubIngestor
+
+    glm = _fm("z-ai-glm-5-3", facts={"openrouter_id": "z-ai/glm-5.3"})
+    # Facts payload lost: matched by the slug of the OpenRouter name.
+    qwen = _fm("qwen-qwen3-8b")
+    closed = _fm("anthropic-claude-opus-5-5", facts={"openrouter_id": "anthropic/claude-opus-5.5"})
+    hub_calls: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if "openrouter.ai" in url:
+            return httpx.Response(200, json={"data": [
+                {"id": "z-ai/glm-5.3", "name": "Z.ai: GLM 5.3",
+                 "hugging_face_id": "zai-org/GLM-5.3"},
+                {"id": "qwen/qwen3-8b", "name": "Qwen: Qwen3 8B",
+                 "hugging_face_id": "Qwen/Qwen3-8B"},
+                {"id": "anthropic/claude-opus-5.5", "name": "Anthropic: Claude Opus 5.5",
+                 "hugging_face_id": ""},
+            ]})
+        if "huggingface.co/api/models/" in url:
+            hub_calls.append(request.url.path)
+            if "GLM-5.3" in url:
+                return httpx.Response(200, json={
+                    "likes": 3000, "downloads": 500_000,
+                    "childrenModelCount": {"adapter": 5, "quantized": 120,
+                                           "finetune": 30, "merge": 0},
+                })
+            # The Hub answers 401 for a missing or gated repo.
+            return httpx.Response(401, json={"error": "Invalid username or password."})
+        return httpx.Response(404)
+
+    ing = HFModelHubIngestor(Settings(), http=_client(handler))
+    try:
+        readings = await ing.fetch([glm, qwen, closed])
+    finally:
+        await ing.aclose()
+    got = {(r.agent_id, r.source): r.value for r in readings}
+    assert got == {
+        (glm.id, SignalSource.HF_LIKES): 3000.0,
+        (glm.id, SignalSource.HF_DOWNLOADS_30D): 500_000.0,
+        (glm.id, SignalSource.HF_DERIVATIVE_MODELS): 155.0,
+    }
+    # The closed model has no repo, so the Hub isn't asked about it.
+    assert sorted(hub_calls) == ["/api/models/Qwen/Qwen3-8B", "/api/models/zai-org/GLM-5.3"]
+
+
+def test_leaderboard_match_reports_exactness():
+    from ingestion.sources.fm_leaderboards import _match_agent
+
+    a, b = uuid.uuid4(), uuid.uuid4()
+    norms = sorted([("qwenqwen38b", a), ("anthropicclaudeopus55", b)], key=lambda x: len(x[0]))
+    assert _match_agent("qwen/qwen3-8b", norms) == (a, True)
+    assert _match_agent("Qwen/Qwen3-8B-abliterated", norms) == (a, False)

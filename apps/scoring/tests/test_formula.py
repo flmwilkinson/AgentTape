@@ -5,8 +5,12 @@ import pytest
 from scoring.compute import (
     ADOPTION_GROUPS_APPLICATION,
     ADOPTION_GROUPS_FOUNDATION_MODEL,
+    COMMUNITY_GROUPS_FOUNDATION_MODEL,
+    MIN_BENCHMARK_COVERAGE,
     PILLAR_SOURCES_APPLICATION,
     PILLAR_SOURCES_FOUNDATION_MODEL,
+    benchmark_quality,
+    cap_efficiency,
     combine_groups,
     combine_pillars,
     pillar_weights,
@@ -24,7 +28,11 @@ def _scaled(readings: dict[S, float]) -> dict[S, float]:
 
 
 def test_group_weights_sum_to_one():
-    for groups in (ADOPTION_GROUPS_APPLICATION, ADOPTION_GROUPS_FOUNDATION_MODEL):
+    for groups in (
+        ADOPTION_GROUPS_APPLICATION,
+        ADOPTION_GROUPS_FOUNDATION_MODEL,
+        COMMUNITY_GROUPS_FOUNDATION_MODEL,
+    ):
         assert sum(g.weight for g in groups) == pytest.approx(1.0)
 
 
@@ -125,9 +133,11 @@ def test_missing_pillar_counts_at_factor_times_median():
     values = {"adoption": 80.0, "quality": None, "momentum": 60.0,
               "community": 30.0, "efficiency": 70.0}
     h = combine_pillars(values, FM_WEIGHTS, FM_MEDIANS, 0.75)
-    flat = 0.25 * 80 + 0.10 * 60 + 0.10 * 30 + 0.20 * 70
-    assert h.score == pytest.approx(flat + 0.35 * 0.75 * 50.0)
-    assert h.coverage == pytest.approx(0.65)
+    w = FM_WEIGHTS
+    flat = (w["adoption"] * 80 + w["momentum"] * 60
+            + w["community"] * 30 + w["efficiency"] * 70)
+    assert h.score == pytest.approx(flat + w["quality"] * 0.75 * 50.0)
+    assert h.coverage == pytest.approx(1.0 - w["quality"])
     assert h.imputed == {"quality": pytest.approx(37.5)}
 
 
@@ -135,7 +145,10 @@ def test_factor_zero_is_the_old_flat_sum():
     values = {"adoption": 80.0, "quality": None, "momentum": 60.0,
               "community": None, "efficiency": 70.0}
     h = combine_pillars(values, FM_WEIGHTS, FM_MEDIANS, 0.0)
-    assert h.score == pytest.approx(0.25 * 80 + 0.10 * 60 + 0.20 * 70)
+    w = FM_WEIGHTS
+    assert h.score == pytest.approx(
+        w["adoption"] * 80 + w["momentum"] * 60 + w["efficiency"] * 70
+    )
     assert h.imputed == {}
 
 
@@ -171,3 +184,104 @@ def test_application_efficiency_is_ignored():
     assert h.score == pytest.approx(50.0)
     assert h.coverage == pytest.approx(1.0)
     assert h.imputed == {}
+
+
+# ------------------------------------------------------- FM community
+
+
+def test_fm_community_sources_are_the_groups():
+    assert PILLAR_SOURCES_FOUNDATION_MODEL["community"] == [
+        src for g in COMMUNITY_GROUPS_FOUNDATION_MODEL for src in g.sources
+    ]
+    assert S.LMARENA_VOTES in PILLAR_SOURCES_FOUNDATION_MODEL["community"]
+    assert S.HF_DERIVATIVE_MODELS in PILLAR_SOURCES_FOUNDATION_MODEL["community"]
+
+
+def test_closed_model_community_is_its_votes():
+    """No Hub repo: the builders group drops out and votes carry the pillar."""
+    sc = _scaled({S.LMARENA_VOTES: 30_000})
+    score, summary = combine_groups(sc, COMMUNITY_GROUPS_FOUNDATION_MODEL)
+    assert score == pytest.approx(sc[S.LMARENA_VOTES])
+    assert summary["builders"]["status"] == "no_data"
+
+
+def test_open_model_community_averages_voters_and_builders():
+    sc = _scaled({
+        S.LMARENA_VOTES: 30_000,
+        S.HF_DERIVATIVE_MODELS: 400,
+        S.HF_LIKES: 1_000,
+    })
+    score, _ = combine_groups(sc, COMMUNITY_GROUPS_FOUNDATION_MODEL)
+    builders = (sc[S.HF_DERIVATIVE_MODELS] + sc[S.HF_LIKES]) / 2
+    assert score == pytest.approx((sc[S.LMARENA_VOTES] + builders) / 2)
+
+
+def test_community_anchors_score_50_at_the_anchor():
+    assert scaled(3_000, S.LMARENA_VOTES) == pytest.approx(50.0)
+    assert scaled(100, S.HF_DERIVATIVE_MODELS) == pytest.approx(50.0)
+    assert scaled(150_000, S.LMARENA_VOTES) > scaled(30_000, S.LMARENA_VOTES) > 50
+
+
+# ------------------------------------------------------- FM capability
+
+
+def test_quality_is_the_largest_fm_weight():
+    assert max(FM_WEIGHTS, key=lambda k: FM_WEIGHTS[k]) == "quality"
+    assert FM_WEIGHTS["quality"] > 2 * FM_WEIGHTS["efficiency"]
+
+
+def test_frontier_model_beats_cheap_mid_tier_model():
+    """The board's old failure: price cancelling a capability lead.
+
+    Live December 2026 numbers, rounded: Claude Opus 5.5 (Quality 99,
+    Efficiency 43) against a cheap mid-tier model (Quality 72,
+    Efficiency 96), equal elsewhere. The old weights put the cheap
+    model ahead; the new ones don't.
+    """
+    rest = {"adoption": 47.0, "momentum": 50.0, "community": 60.0}
+    frontier = {**rest, "quality": 99.0, "efficiency": 43.0}
+    cheap = {**rest, "quality": 72.0, "efficiency": 96.0}
+    old = {"adoption": 0.25, "quality": 0.35, "momentum": 0.10,
+           "community": 0.10, "efficiency": 0.20}
+    assert (combine_pillars(cheap, old, {}, 0.75).score
+            > combine_pillars(frontier, old, {}, 0.75).score)
+    assert (combine_pillars(frontier, FM_WEIGHTS, {}, 0.75).score
+            > combine_pillars(cheap, FM_WEIGHTS, {}, 0.75).score)
+
+
+def test_efficiency_capped_at_quality():
+    inputs: dict = {}
+    assert cap_efficiency(96.0, 52.0, 55.0, 0.75, inputs) == 52.0
+    assert inputs["capped_by_quality"] == {"uncapped": 96.0, "cap": 52.0}
+    # Below the cap it is untouched, and nothing is recorded.
+    inputs = {}
+    assert cap_efficiency(43.0, 99.0, 55.0, 0.75, inputs) == 43.0
+    assert inputs == {}
+
+
+def test_efficiency_cap_without_quality_uses_the_fill():
+    assert cap_efficiency(90.0, None, 60.0, 0.75) == pytest.approx(45.0)
+    # No median and no factor: nothing to cap against.
+    assert cap_efficiency(90.0, None, None, 0.75) == 90.0
+    assert cap_efficiency(90.0, None, 60.0, 0.0) == 90.0
+    assert cap_efficiency(None, 80.0, 60.0, 0.75) is None
+
+
+def test_benchmark_quality_at_full_coverage_is_the_mean():
+    assert benchmark_quality(MIN_BENCHMARK_COVERAGE, 83.0) == 83.0
+    assert benchmark_quality(7, 61.5) == 61.5
+
+
+def test_benchmark_quality_partial_coverage_pulls_toward_average():
+    # One top result: (100 + 50 + 50) / 3.
+    assert benchmark_quality(1, 100.0) == pytest.approx(200.0 / 3)
+    assert benchmark_quality(2, 80.0) == pytest.approx((160.0 + 50.0) / 3)
+    # The old rule leaves these Unrated.
+    assert benchmark_quality(1, 100.0, partial=False) is None
+    assert benchmark_quality(0, None) is None
+    assert benchmark_quality(None, 70.0) is None
+
+
+def test_one_benchmark_cannot_outrank_a_proven_model():
+    """Why the floor existed: one LMArena row put a model at 98.1."""
+    assert benchmark_quality(1, 98.1) < benchmark_quality(3, 75.0)

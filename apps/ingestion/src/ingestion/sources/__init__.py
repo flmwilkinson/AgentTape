@@ -9,6 +9,7 @@ from ingestion.sources.citations import ArxivCitationsIngestor
 from ingestion.sources.crates import CratesDownloads90dIngestor
 from ingestion.sources.discord import DiscordMembersIngestor
 from ingestion.sources.docker_hub import DockerHubPulls30dIngestor
+from ingestion.sources.fm_community import HFModelHubIngestor, LMArenaVotesIngestor
 from ingestion.sources.fm_leaderboards import FMLeaderboardsIngestor
 from ingestion.sources.github import (
     GithubCommits7dIngestor,
@@ -73,9 +74,11 @@ __all__ = [
     "GoogleTrendsScoreIngestor",
     "HFDownloads30dIngestor",
     "HFLikesIngestor",
+    "HFModelHubIngestor",
     "HFTrendingRankIngestor",
     "HNMentions7dIngestor",
     "Ingestor",
+    "LMArenaVotesIngestor",
     "MCPRegistryListedIngestor",
     "MastodonMentions7dIngestor",
     "NPMWeeklyIngestor",

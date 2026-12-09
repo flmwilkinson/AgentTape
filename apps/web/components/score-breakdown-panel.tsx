@@ -85,7 +85,7 @@ const ANCHORS: Record<string, number> = {
   discord_members: 5_000,
   google_trends_score: 30,
   // Migration 0008 anchors.
-  openrouter_token_volume_30d: 1_000_000_000,
+  openrouter_token_volume_30d: 100_000_000,
   github_first_response_hours_30d: 24,
   // Migration 0010 — tech-news mentions (GDELT). Anchor bumped from
   // 5 to 30 when GDELT replaced the 7-feed RSS scan as the primary
@@ -93,6 +93,9 @@ const ANCHORS: Record<string, number> = {
   news_mentions_30d: 30,
   // Migration 0011 — Mastodon public-search mentions.
   mastodon_mentions_7d: 5,
+  // Migration 0014 — foundation-model Community.
+  lmarena_votes: 3_000,
+  hf_derivative_models: 100,
 };
 
 const APPLICATION_PILLARS = {
@@ -164,10 +167,9 @@ const FOUNDATION_MODEL_PILLARS = {
     "google_trends_score",
     "openrouter_token_volume_30d",
   ],
-  // Each signal in exactly one pillar — Bluesky lives in Adoption +
-  // Momentum, github_repos_using_model lives in Adoption (ecosystem
-  // reach), so neither appears here a second time.
-  community: ["hf_likes", "github_contributors", "reddit_points_7d"],
+  // COMMUNITY_GROUPS_FOUNDATION_MODEL in compute.py: LMArena voters,
+  // and builders on the open weights.
+  community: ["lmarena_votes", "hf_derivative_models", "hf_likes", "github_contributors"],
 };
 
 const SOURCE_LABELS: Record<string, string> = {
@@ -203,6 +205,8 @@ const SOURCE_LABELS: Record<string, string> = {
   arxiv_citations: "arXiv citations",
   news_mentions_30d: "Tech-news mentions (30d)",
   mastodon_mentions_7d: "Mastodon mentions (7d)",
+  lmarena_votes: "LMArena votes",
+  hf_derivative_models: "Models built on it (HF)",
 };
 
 // Each signal has prerequisites on the agent record. github_stars
@@ -221,6 +225,7 @@ function applicabilityFor(source: string, agent: AgentDetail): boolean {
     case "hf_downloads_30d":
     case "hf_likes":
     case "hf_trending_rank":
+    case "hf_derivative_models":
       return Boolean(agent.hf_org || (agent.hf_model_ids && agent.hf_model_ids.length > 0));
     case "npm_weekly":
       return Boolean(agent.package_names && (agent.package_names as Record<string, unknown>).npm);
@@ -331,7 +336,10 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
     return out;
   }, [signals, benchmarks]);
 
-  const applicabilityFn = (s: string) => applicabilityFor(s, agent);
+  // A reading on file settles it: foundation models get Hub signals
+  // through OpenRouter's repo link, not through hf_model_ids.
+  const applicabilityFn = (s: string) =>
+    sigState.has(s) || applicabilityFor(s, agent);
   const rows: PillarRow[] = [
     buildPillar("Adoption", "adoption", agent.score?.adoption, pillarMap.adoption, sigState, false, applicabilityFn),
     buildPillar("Quality", "quality", agent.score?.quality, pillarMap.quality, sigState, false, applicabilityFn),

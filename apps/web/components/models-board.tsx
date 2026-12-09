@@ -5,7 +5,7 @@ import { useMemo, useState, type MouseEventHandler } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { formatScore } from "@/lib/format";
-import { fetchAllModels, type ModelRow } from "@/lib/models";
+import { fetchAllModels, type ModelOutput, type ModelRow } from "@/lib/models";
 import { CompareTrayToggle } from "@/components/compare-tray";
 import { Dropdown } from "@/components/dropdown";
 import { MobileRankList, type MobileRankItem } from "@/components/mobile-rank-list";
@@ -17,10 +17,14 @@ import { WatchToggle } from "@/components/watch-toggle";
 
 // Foundation-model board, rendered by app/models/page.tsx.
 //
-// Shows every admitted foundation_model (~370) and lets the reader
-// narrow on the questions a buyer actually asks: who makes it, can
-// it think, can it see, am I paying. Slug prefixes are derived from
-// the OpenRouter provider id (e.g. mistral/ministral-3-8b →
+// One ranking per kind of output (text, image, audio and video), each
+// listing a model once: billing tiers (":batch", ":free", ":tee"),
+// dated snapshots and "-latest" aliases are folded into the main
+// model, and models OpenRouter no longer serves are left out. Both
+// come back with "Show variants". lib/models.ts does the sorting-out.
+// Filters then narrow on what a buyer asks: who makes it, can it
+// think, can it see, am I paying. Slug prefixes are derived from the
+// OpenRouter provider id (e.g. mistral/ministral-3-8b →
 // "mistral-ministral-3-8b") so family detection is straight prefix
 // match against the real data, not the OpenRouter URL form.
 
@@ -56,8 +60,14 @@ const REASONING = [
   { v: "non-reasoning", label: "Standard" },
 ] as const;
 
+const OUTPUTS: { v: ModelOutput | "media"; label: string }[] = [
+  { v: "text", label: "Text" },
+  { v: "image", label: "Image" },
+  { v: "media", label: "Audio & video" },
+];
+
 const MODALITIES = [
-  { v: "", label: "All" },
+  { v: "", label: "Any" },
   { v: "text", label: "Text-only" },
   { v: "image", label: "Vision" },
   { v: "audio", label: "Audio" },
@@ -104,13 +114,58 @@ function familyOf(slug: string): string {
   return "other";
 }
 
-function isFree(name: string, slug: string): boolean {
-  return /\(free\)/i.test(name) || /-free$/.test(slug) || /:free/.test(slug);
+// A free tier: the row itself, or a ":free" tier folded into it.
+function isFree(m: ModelRow): boolean {
+  return (
+    /\(free\)/i.test(m.name) ||
+    /-free$/.test(m.slug) ||
+    m.variant === "free" ||
+    m.variants.includes("free")
+  );
 }
 
-function isReasoning(name: string, slug: string): boolean {
-  const blob = `${name} ${slug}`.toLowerCase();
+// OpenRouter's catalogue says; the name tokens are the fallback for
+// models it no longer lists.
+function isReasoning(m: ModelRow): boolean {
+  if (m.reasoning != null) return m.reasoning;
+  const blob = `${m.name} ${m.slug}`.toLowerCase();
   return REASONING_TOKENS.some((tok) => blob.includes(tok));
+}
+
+function isOpen(m: ModelRow): boolean {
+  return m.open ?? OPEN_FAMILIES.has(familyOf(m.slug));
+}
+
+function inOutputTab(m: ModelRow, tab: string): boolean {
+  return tab === "media" ? m.output === "audio" || m.output === "video" : m.output === tab;
+}
+
+// Listed on the board by default: a model in its own right that
+// OpenRouter still serves.
+function isMain(m: ModelRow): boolean {
+  return !m.variant && !m.retired;
+}
+
+const VARIANT_LABEL: Record<string, string> = {
+  batch: "batch tier",
+  free: "free tier",
+  tee: "TEE tier",
+  snapshot: "dated snapshot",
+  preview: "preview",
+  alias: "alias",
+  router: "router",
+  fast: "fast tier",
+};
+
+function labelBitsFor(m: ModelRow): string[] {
+  const bits: string[] = [familyOf(m.slug)];
+  if (isOpen(m)) bits.push("open");
+  if (isFree(m)) bits.push("free");
+  if (isReasoning(m)) bits.push("reasoning");
+  if (isMultimodal(modalityOf(m.facts))) bits.push("multimodal");
+  if (m.retired) bits.push("retired");
+  if (m.variant) bits.push(VARIANT_LABEL[m.variant] ?? m.variant);
+  return bits;
 }
 
 function modalityOf(facts: Record<string, unknown>): string {
@@ -152,6 +207,8 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
 ];
 
 export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
+  const [output, setOutput] = useState<string>("text");
+  const [includeHidden, setIncludeHidden] = useState(false);
   const [family, setFamily] = useState<string>("");
   const [tier, setTier] = useState<string>("");
   const [reasoning, setReasoning] = useState<string>("");
@@ -180,15 +237,38 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
 
   const all = useMemo(() => data ?? [], [data]);
 
+  // Models per output tab, and how many rows "Show variants" would add.
+  const tabCounts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const o of OUTPUTS) c[o.v] = all.filter((m) => isMain(m) && inOutputTab(m, o.v)).length;
+    return c;
+  }, [all]);
+  const hiddenInTab = useMemo(
+    () => all.filter((m) => !isMain(m) && inOutputTab(m, output)).length,
+    [all, output],
+  );
+
+  // Rank within the tab's main list, by AgentScore. The API's rank_now
+  // counts every row, variants and retired models included, so the
+  // board numbered its first ten #1, #3, #4, #5, #8...
+  const boardRank = useMemo(() => {
+    const ranked = all
+      .filter((m) => isMain(m) && inOutputTab(m, output) && m.score?.agent_score != null)
+      .sort((a, b) => (b.score?.agent_score ?? 0) - (a.score?.agent_score ?? 0));
+    return new Map(ranked.map((m, i) => [m.slug, i + 1]));
+  }, [all, output]);
+
   const filtered = useMemo(() => {
-    let out: ModelRow[] = all;
+    let out: ModelRow[] = all.filter(
+      (m) => inOutputTab(m, output) && (includeHidden || isMain(m)),
+    );
     if (family) out = out.filter((m) => familyOf(m.slug) === family);
-    if (tier === "free") out = out.filter((m) => isFree(m.name, m.slug));
-    if (tier === "paid") out = out.filter((m) => !isFree(m.name, m.slug));
+    if (tier === "free") out = out.filter((m) => isFree(m));
+    if (tier === "paid") out = out.filter((m) => !isFree(m));
     if (reasoning === "reasoning") {
-      out = out.filter((m) => isReasoning(m.name, m.slug));
+      out = out.filter((m) => isReasoning(m));
     } else if (reasoning === "non-reasoning") {
-      out = out.filter((m) => !isReasoning(m.name, m.slug));
+      out = out.filter((m) => !isReasoning(m));
     }
     if (modality) {
       out = out.filter((m) => {
@@ -201,9 +281,9 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
       });
     }
     if (openness === "open") {
-      out = out.filter((m) => OPEN_FAMILIES.has(familyOf(m.slug)));
+      out = out.filter((m) => isOpen(m));
     } else if (openness === "closed") {
-      out = out.filter((m) => !OPEN_FAMILIES.has(familyOf(m.slug)));
+      out = out.filter((m) => !isOpen(m));
     }
     // Sort. ``rank`` (default) preserves the composite-score
     // ranking that powers the displayed #-column. Pillar sorts
@@ -211,12 +291,10 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
     // DESC with nulls last — handles "Unrated" cleanly.
     out = [...out].sort((a, b) => {
       if (sortBy === "rank") {
-        // Match rank_now so the displayed rank column stays
-        // monotonic. The API returns rows ordered by agent_score
-        // but rank_now is computed at a slightly different snapshot
-        // so they can disagree on ties; rank_now wins.
-        const ra = a.score?.rank_now;
-        const rb = b.score?.rank_now;
+        // Ranked models first, by board rank; variants and retired
+        // models (shown with "Show variants") after them, by score.
+        const ra = boardRank.get(a.slug);
+        const rb = boardRank.get(b.slug);
         if (ra != null && rb != null) return ra - rb;
         if (ra != null) return -1;
         if (rb != null) return 1;
@@ -231,9 +309,9 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
       return vb - va;
     });
     return out;
-  }, [all, family, tier, reasoning, modality, openness, sortBy]);
+  }, [all, output, includeHidden, boardRank, family, tier, reasoning, modality, openness, sortBy]);
 
-  const totalCount = all.length;
+  const totalCount = tabCounts[output] ?? 0;
   const visible = showAll ? filtered : filtered.slice(0, INITIAL_ROWS);
 
   function clearAll() {
@@ -242,6 +320,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
     setReasoning("");
     setModality("");
     setOpenness("");
+    setIncludeHidden(false);
   }
 
   return (
@@ -254,9 +333,16 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
           The model board.
         </h1>
         <p className="mt-3 max-w-2xl text-sm text-muted-foreground md:text-base">
-          Every foundation model AgentTape tracks
-          {totalCount > 0 ? ` (${totalCount} today)` : ""}, sourced from
-          OpenRouter. The flagship index is{" "}
+          Every foundation model OpenRouter serves, ranked by AgentScore,
+          one ranking per kind of output. Quality from benchmarks carries
+          the most weight; see the{" "}
+          <Link href="/methodology#score" className="text-primary hover:underline">
+            methodology
+          </Link>
+          . Batch, free and TEE tiers, dated snapshots, previews and
+          retired models are folded away; &ldquo;Show variants&rdquo;
+          brings them back. The
+          flagship index is{" "}
           <Link href="/indexes/fm-50" className="text-primary hover:underline">
             FM-50
           </Link>
@@ -265,11 +351,41 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
       </header>
 
       <div className="flex flex-wrap items-center gap-3">
+        <ToggleGroup
+          label="Output"
+          value={output}
+          onChange={(v) => {
+            setOutput(v);
+            setShowAll(false);
+          }}
+          options={OUTPUTS.map((o) => ({
+            v: o.v,
+            label: tabCounts[o.v] ? `${o.label} ${tabCounts[o.v]}` : o.label,
+          }))}
+        />
+        <button
+          type="button"
+          onClick={() => setIncludeHidden((x) => !x)}
+          aria-pressed={includeHidden}
+          className={cn(
+            "rounded-md border px-3 py-1.5 text-xs font-mono uppercase tracking-wider transition-colors",
+            includeHidden
+              ? "border-foreground bg-subtle text-foreground"
+              : "border-border bg-card text-muted-foreground hover:text-foreground",
+          )}
+          title="Batch, free and TEE tiers, dated snapshots, previews, aliases and models OpenRouter no longer serves"
+        >
+          {includeHidden ? "Hide" : "Show"} variants &amp; retired
+          {hiddenInTab > 0 ? ` (${hiddenInTab})` : ""}
+        </button>
+      </div>
+
+      <div className="-mt-4 flex flex-wrap items-center gap-3">
         {/* Family / Modality have many options → Dropdown. The
             three-option filters use ToggleGroup so the active choice
             is always visible without a click. */}
         <Dropdown label="Family" value={family} onChange={setFamily} options={FAMILIES.map((f) => ({ value: f.v, label: f.label }))} triggerWidth="min-w-[140px]" />
-        <Dropdown label="Modality" value={modality} onChange={setModality} options={MODALITIES.map((m) => ({ value: m.v, label: m.label }))} />
+        <Dropdown label="Input" value={modality} onChange={setModality} options={MODALITIES.map((m) => ({ value: m.v, label: m.label }))} />
         <ToggleGroup label="Openness" value={openness} onChange={setOpenness} options={OPENNESS.map((o) => ({ v: o.v, label: o.label }))} />
         <ToggleGroup label="Pricing" value={tier} onChange={setTier} options={TIERS.map((t) => ({ v: t.v, label: t.label }))} />
         <ToggleGroup label="Mode" value={reasoning} onChange={setReasoning} options={REASONING.map((r) => ({ v: r.v, label: r.label }))} />
@@ -283,7 +399,9 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
           </button>
         )}
         <span className="ml-auto text-xs text-muted-foreground">
-          {filtered.length} of {totalCount} models
+          {includeHidden
+            ? `${filtered.length} of ${totalCount + hiddenInTab} rows (${hiddenInTab} variants and retired)`
+            : `${filtered.length} of ${totalCount} models`}
         </span>
       </div>
 
@@ -349,14 +467,8 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
       ) : (
         <>
         <MobileRankList
-          items={visible.map<MobileRankItem>((m, i) => {
-            const fam = familyOf(m.slug);
-            const mod = modalityOf(m.facts);
-            const labelBits: string[] = [fam];
-            if (OPEN_FAMILIES.has(fam)) labelBits.push("open");
-            if (isFree(m.name, m.slug)) labelBits.push("free");
-            if (isReasoning(m.name, m.slug)) labelBits.push("reasoning");
-            if (isMultimodal(mod)) labelBits.push("multimodal");
+          items={visible.map<MobileRankItem>((m) => {
+            const labelBits = labelBitsFor(m);
             // When the user has chosen a single-pillar sort on mobile,
             // surface that pillar's value next to the AgentScore so
             // the ordering makes visual sense — otherwise a row whose
@@ -375,7 +487,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
               slug: m.slug,
               name: m.name,
               label: labelBits.join(" · "),
-              rank: m.score?.rank_now ?? i + 1,
+              rank: boardRank.get(m.slug) ?? null,
               score: m.score?.agent_score ?? null,
               delta24h: m.score?.delta_24h ?? null,
               rankDelta24h: m.score?.rank_delta_24h ?? null,
@@ -426,18 +538,20 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
               </tr>
             </thead>
             <tbody>
-              {visible.map((m, i) => {
-                const fam = familyOf(m.slug);
-                const mod = modalityOf(m.facts);
-                const labelBits: string[] = [fam];
-                if (OPEN_FAMILIES.has(fam)) labelBits.push("open");
-                if (isFree(m.name, m.slug)) labelBits.push("free");
-                if (isReasoning(m.name, m.slug)) labelBits.push("reasoning");
-                if (isMultimodal(mod)) labelBits.push("multimodal");
+              {visible.map((m) => {
+                const labelBits = labelBitsFor(m);
+                const rank = boardRank.get(m.slug);
+                const folded = m.variants.filter((v) => v !== "alias");
                 return (
-                  <tr key={m.id} className="border-b border-border last:border-b-0">
+                  <tr
+                    key={m.id}
+                    className={cn(
+                      "border-b border-border last:border-b-0",
+                      !isMain(m) && "text-muted-foreground",
+                    )}
+                  >
                     <td className="px-3 py-2 text-right font-mono text-muted-foreground">
-                      #{m.score?.rank_now ?? i + 1}
+                      {rank != null ? `#${rank}` : "—"}
                     </td>
                     <td className="px-3 py-2">
                       <Link
@@ -448,6 +562,11 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
                       </Link>
                       <div className="font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
                         {labelBits.join(" · ")}
+                        {folded.length > 0 && (
+                          <span title="Folded into this row; Show variants lists them">
+                            {" "}· also {folded.map((v) => VARIANT_LABEL[v] ?? v).join(", ")}
+                          </span>
+                        )}
                       </div>
                     </td>
                     <td className="px-3 py-2 text-right">

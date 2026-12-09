@@ -73,6 +73,8 @@ const SIGNAL_PILLAR: Record<string, Pillar> = {
   reddit_points_7d: "community",
   hf_likes: "community",
   hf_trending_rank: "community",
+  lmarena_votes: "community",
+  hf_derivative_models: "community",
   discord_members: "community",
 };
 

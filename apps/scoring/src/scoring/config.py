@@ -55,15 +55,26 @@ class Settings(BaseSettings):
     weight_app_momentum: float = 0.10
     weight_app_community: float = 0.30
 
-    # Foundation models: 5 pillars. Efficiency (cost+speed via
-    # Artificial Analysis) gets real weight because production
-    # buyers genuinely care — a slow+expensive flagship loses real
-    # ground to a fast+cheap mid-tier model. Sums to 1.0.
-    weight_fm_adoption: float = 0.25
-    weight_fm_quality: float = 0.35
+    # Foundation models: 5 pillars, capability first. Until December
+    # 2026 these were adoption 0.25, quality 0.35, momentum 0.10,
+    # community 0.10, efficiency 0.20, and price could cancel most of
+    # a frontier model's Quality lead: the board's top 10 was mostly
+    # cheap mid-tier models. Community now has real data (LMArena
+    # votes, Hugging Face derivatives), so it carries more. Each can
+    # be set back with WEIGHT_FM_* in the environment. Sums to 1.0.
+    weight_fm_adoption: float = 0.20
+    weight_fm_quality: float = 0.45
     weight_fm_momentum: float = 0.10
-    weight_fm_community: float = 0.10
-    weight_fm_efficiency: float = 0.20
+    weight_fm_community: float = 0.15
+    weight_fm_efficiency: float = 0.10
+
+    # Efficiency can't exceed Quality (compute.cap_efficiency).
+    # EFFICIENCY_CAPPED_BY_QUALITY=false restores price and speed alone.
+    efficiency_capped_by_quality: bool = True
+    # Below three benchmarks, missing ones count as the 50th percentile
+    # (compute.benchmark_quality). QUALITY_PARTIAL_COVERAGE=false leaves
+    # those models Unrated on Quality, the rule before December 2026.
+    quality_partial_coverage: bool = True
 
     # An unmeasured pillar counts at this share of the kind's median for
     # that pillar (0 = counts as zero, the rule before December 2026).

@@ -167,6 +167,16 @@ ANCHORS: dict[SignalSource, float] = {
     # tok/s = score 50. A frontier model serving at ~150 tok/s
     # lands ~75; a slow cloud model at 20 tok/s lands ~30.
     SignalSource.OUTPUT_TOKENS_PER_SECOND: 50,
+    # Migration 0014 — FM Community signals.
+    # LMArena votes, summed over a model's reasoning-effort entries.
+    # Live range ~1.8k (just listed) to ~190k (long-standing
+    # flagships), median ~30k. 3,000 = 50 is "a few weeks on the
+    # arena"; 30k lands ~64, 150k ~74.
+    SignalSource.LMARENA_VOTES: 3_000,
+    # Fine-tunes + adapters + quantizations + merges on the Hub.
+    # Median open model ~100 (= 50); the most built-on (Qwen, Llama
+    # bases) run to several thousand (90+).
+    SignalSource.HF_DERIVATIVE_MODELS: 100,
 }
 
 
@@ -307,6 +317,28 @@ ADOPTION_GROUPS_FOUNDATION_MODEL: tuple[SignalGroup, ...] = (
 )
 
 
+# Community answers "how many people care about this model?". Until
+# December 2026 it read GitHub contributors and Hugging Face likes,
+# neither of which any foundation model had, so it was Unrated for
+# all of them. Two groups now: people who have tried it head to head
+# (LMArena votes, closed models included) and people who build on the
+# open weights (derivative models and likes on its Hub repo). A
+# closed model has no Hub repo; that group drops out and the votes
+# group carries the pillar.
+COMMUNITY_GROUPS_FOUNDATION_MODEL: tuple[SignalGroup, ...] = (
+    SignalGroup("voters", 0.5, (SignalSource.LMARENA_VOTES,)),
+    SignalGroup(
+        "builders",
+        0.5,
+        (
+            SignalSource.HF_DERIVATIVE_MODELS,
+            SignalSource.HF_LIKES,
+            SignalSource.GITHUB_CONTRIBUTORS,
+        ),
+    ),
+)
+
+
 def _group_sources(groups: Sequence[SignalGroup]) -> list[SignalSource]:
     return [src for g in groups for src in g.sources]
 
@@ -421,15 +453,10 @@ PILLAR_SOURCES_FOUNDATION_MODEL: dict[str, list[SignalSource]] = {
         SignalSource.HN_MENTIONS_7D,
         SignalSource.OPENROUTER_TOKEN_VOLUME_30D,
     ],
-    "community": [
-        # Note: BLUESKY_MENTIONS_7D, MASTODON_MENTIONS_7D and
-        # GITHUB_REPOS_USING_MODEL were removed here — the social
-        # signals already feed Adoption + Momentum, repos-using-
-        # model feeds Adoption. Each signal lives in exactly one
-        # pillar to keep the mean-of-scaled-signals math clean.
-        SignalSource.GITHUB_CONTRIBUTORS,
-        SignalSource.HF_LIKES,
-    ],
+    # Scored by group, see COMMUNITY_GROUPS_FOUNDATION_MODEL. The
+    # social-mention signals feed Adoption and Momentum and stay out
+    # of here, so each signal lives in one pillar.
+    "community": _group_sources(COMMUNITY_GROUPS_FOUNDATION_MODEL),
     "efficiency": [
         # FM-only fifth pillar. Captures production-fit:
         # how cheap and how fast does this model serve at scale?
@@ -456,6 +483,13 @@ def _adoption_groups(entity_kind: str) -> tuple[SignalGroup, ...]:
     if entity_kind == "foundation_model":
         return ADOPTION_GROUPS_FOUNDATION_MODEL
     return ADOPTION_GROUPS_APPLICATION
+
+
+def _community_groups(entity_kind: str) -> tuple[SignalGroup, ...] | None:
+    """Foundation-model Community is grouped; applications keep the plain mean."""
+    if entity_kind == "foundation_model":
+        return COMMUNITY_GROUPS_FOUNDATION_MODEL
+    return None
 
 
 def _weight_kind(entity_kind: str) -> str:
@@ -521,8 +555,42 @@ typical cohort that most frontier models clear) before Quality is
 trusted as a comparable signal."""
 
 
+PARTIAL_BENCHMARK_PRIOR = 50.0
+"""Percentile a missing benchmark counts as, below the coverage floor.
+
+Until December 2026 a model on one or two benchmarks was Unrated on
+Quality, and with Quality the biggest pillar that sank the newest
+flagships: a model at the top of LMArena with nothing else published
+yet ranked below hundreds of older models. Now each benchmark short of
+the floor counts as the 50th percentile, the population average, so
+one top-of-the-board result gives (100 + 50 + 50) / 3 = 67: credit
+for the result, well short of a model proven on three or more. The
+case the floor was added for (Gemini 3 Flash Preview at 98.1 from one
+LMArena row, above Claude Opus 4.7) would read 65."""
+
+
+def benchmark_quality(
+    n: int | None, mean_pct: float | None, partial: bool = True
+) -> float | None:
+    """Quality from benchmark coverage ``n`` and mean percentile.
+
+    At or above ``MIN_BENCHMARK_COVERAGE`` it is the mean percentile.
+    Below it, the missing benchmarks count at ``PARTIAL_BENCHMARK_PRIOR``
+    (or the agent is Unrated with ``partial=False``, the old rule).
+    """
+    if not n or mean_pct is None:
+        return None
+    if n >= MIN_BENCHMARK_COVERAGE:
+        return float(mean_pct)
+    if not partial:
+        return None
+    missing = MIN_BENCHMARK_COVERAGE - n
+    return (n * float(mean_pct) + missing * PARTIAL_BENCHMARK_PRIOR) / MIN_BENCHMARK_COVERAGE
+
+
 async def _all_agent_benchmark_percentiles(
     session: AsyncSession,
+    partial: bool = True,
 ) -> dict[UUID, float | None]:
     """Mean benchmark percentile rank for every agent in ONE query.
 
@@ -537,10 +605,9 @@ async def _all_agent_benchmark_percentiles(
     multiplied by ~820 agents × 288 heartbeats/day. Batched, it's
     one window-function pass per heartbeat regardless of population.
 
-    Returns a map ``agent_id → mean_percentile_or_None``. Agents
-    below ``MIN_BENCHMARK_COVERAGE`` get ``None`` so the Quality
-    pillar reads as Unrated rather than carrying a misleading
-    single-source score — same gate as the single-agent path.
+    Returns a map ``agent_id → quality_or_None`` via
+    ``benchmark_quality``: agents below ``MIN_BENCHMARK_COVERAGE`` are
+    filled toward the 50th percentile (``partial``) or left None.
     """
     r = await session.execute(
         text(
@@ -571,19 +638,12 @@ async def _all_agent_benchmark_percentiles(
     out: dict[UUID, float | None] = {}
     for row in r:
         agent_id, n, mean_pct = row[0], row[1], row[2]
-        if (
-            n is not None
-            and mean_pct is not None
-            and n >= MIN_BENCHMARK_COVERAGE
-        ):
-            out[agent_id] = float(mean_pct)
-        else:
-            out[agent_id] = None
+        out[agent_id] = benchmark_quality(n, mean_pct, partial)
     return out
 
 
 async def _agent_benchmark_score(
-    session: AsyncSession, agent_id: UUID
+    session: AsyncSession, agent_id: UUID, partial: bool = True
 ) -> float | None:
     """Mean percentile rank across the agent's benchmark coverage.
 
@@ -612,9 +672,8 @@ async def _agent_benchmark_score(
       worth more than 60 on a saturated one (median 90), because
       population-relative position is what the percentile captures.
 
-    Coverage gate: same ``MIN_BENCHMARK_COVERAGE`` floor. Below it
-    the agent stays Unrated regardless of percentile (a model with
-    one 99th-percentile benchmark is still under-measured).
+    Coverage gate: same ``MIN_BENCHMARK_COVERAGE`` floor, through
+    ``benchmark_quality`` (partial credit below it).
     """
     r = await session.execute(
         text(
@@ -655,9 +714,7 @@ async def _agent_benchmark_score(
     if row is None:
         return None
     n, mean_pct = row[0], row[1]
-    if n is None or mean_pct is None or n < MIN_BENCHMARK_COVERAGE:
-        return None
-    return float(mean_pct)
+    return benchmark_quality(n, mean_pct, partial)
 
 
 async def _agent_kind(session: AsyncSession, agent_id: UUID) -> str:
@@ -948,6 +1005,7 @@ async def compute_for_agent(
     community, community_in = await _pillar_value(
         session, agent_id, "community", pillar_map["community"], excluded, False,
         benchmark_percentiles=benchmark_percentiles,
+        groups=_community_groups(kind),
     )
     # FM-only 5th pillar — empty list for applications returns None
     # which is the correct Unrated state, not a fake zero.
@@ -960,6 +1018,15 @@ async def compute_for_agent(
         False,
         benchmark_percentiles=benchmark_percentiles,
     )
+    weight_kind = _weight_kind(kind)
+    if settings.efficiency_capped_by_quality:
+        efficiency = cap_efficiency(
+            efficiency,
+            quality,
+            pop.pillar_medians.get(weight_kind, {}).get("quality"),
+            settings.missing_pillar_factor,
+            efficiency_in,
+        )
 
     pillars = PillarScores(
         adoption=adoption,
@@ -980,7 +1047,6 @@ async def compute_for_agent(
             "manipulation_flags": list(flags or {}),
         },
     )
-    weight_kind = _weight_kind(kind)
     headline = combine_pillars(
         {p: getattr(pillars, p) for p in PILLARS},
         pillar_weights(weight_kind, settings),
@@ -994,13 +1060,45 @@ async def compute_for_agent(
     return pillars
 
 
+def cap_efficiency(
+    efficiency: float | None,
+    quality: float | None,
+    median_quality: float | None,
+    missing_factor: float,
+    inputs: dict[str, Any] | None = None,
+) -> float | None:
+    """Efficiency can't exceed Quality: cheap counts as far as the model is good.
+
+    Efficiency is price and speed alone, so before December 2026 a
+    small, weak model scored 90+ on it and outranked frontier models
+    on the headline (Qwen2.5 7B at Quality 52, Efficiency 96). Capping
+    it at Quality makes it value for capability. An unmeasured Quality
+    caps at the fill the headline would use for it (``missing_factor``
+    times the median), so no data on capability can't mean no cap.
+    """
+    if efficiency is None:
+        return None
+    cap = quality
+    if cap is None and median_quality is not None and missing_factor > 0:
+        cap = missing_factor * median_quality
+    if cap is None or efficiency <= cap:
+        return efficiency
+    if inputs is not None:
+        inputs["capped_by_quality"] = {"uncapped": efficiency, "cap": cap}
+    return cap
+
+
 def pillar_weights(kind: str, settings: Settings) -> dict[str, float]:
     """Headline weight of each pillar for ``foundation_model`` or ``application``.
 
         Application    : 0.40 adoption + 0.20 quality
                        + 0.10 momentum + 0.30 community
-        Foundation mdl : 0.25 adoption + 0.35 quality + 0.20 efficiency
-                       + 0.10 momentum + 0.10 community
+        Foundation mdl : 0.20 adoption + 0.45 quality + 0.10 efficiency
+                       + 0.10 momentum + 0.15 community
+
+    Foundation models were 0.25 / 0.35 / 0.20 / 0.10 / 0.10 until
+    December 2026, when price (Efficiency) could cancel most of a
+    frontier model's Quality lead. See docs/fm-scoring-2026-12.md.
 
     Both sets sum to 1.0 so headlines stay on the 0-100 scale.
     Applications have no efficiency pillar, so its weight is 0.
@@ -1187,7 +1285,9 @@ async def recompute_agents(
     # below. Burned the Neon free-tier compute budget when this was
     # per-agent (96 / 100 CU-hours in 22 days). One query per batch
     # is essentially free.
-    benchmark_percentiles = await _all_agent_benchmark_percentiles(session)
+    benchmark_percentiles = await _all_agent_benchmark_percentiles(
+        session, settings.quality_partial_coverage
+    )
 
     written = 0
     deduped = 0

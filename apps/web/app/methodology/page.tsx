@@ -87,7 +87,7 @@ const PILLARS: PillarStory[] = [
       "GitHub issue close rate (30d)",
     ],
     fm_intro:
-      "Mean percentile rank across the canonical FM benchmark suite (SWE-bench Verified, GPQA Diamond, MMLU-Pro, AIME, MMMU, Terminal-Bench Hard, HLE, SciCode, IFBench, lmarena, Open LLM, etc.). Percentile rank is coverage-robust: what matters is consistently beating peers on the benchmarks tested, not the absolute number on a longer-or-shorter list. A minimum of three benchmarks is required for a model to be rated — below that floor the model stays Unrated rather than carrying a misleading single-source score.",
+      "Mean percentile rank across the canonical FM benchmark suite (SWE-bench Verified, GPQA Diamond, MMLU-Pro, AIME, MMMU, Terminal-Bench Hard, HLE, SciCode, IFBench, lmarena, Open LLM, etc.). Percentile rank is coverage-robust: what matters is consistently beating peers on the benchmarks tested, not the absolute number on a longer-or-shorter list. Three benchmarks are the full measure. A model on one or two counts each missing benchmark at the 50th percentile, so a brand-new flagship that tops its first leaderboard gets partial credit (about 67) instead of reading as unmeasured, and can't outrank a model proven across three or more.",
     fm_signals: [
       "Benchmark percentile rank across the FM benchmark suite",
       "Sources: Artificial Analysis API · lmarena-ai HF dataset · Open LLM Leaderboard · SWE-bench · TIGER-Lab MMLU-Pro",
@@ -134,10 +134,12 @@ const PILLARS: PillarStory[] = [
       "HN points (7d)",
     ],
     fm_intro:
-      "Genuinely sparse for foundation models, especially closed-weight ones. We keep the pillar but Unrated is the honest answer for most Anthropic and OpenAI flagships — they don't have contributor lists or forks because there's nothing to fork.",
+      "Two halves. Voters: how many blind head-to-head votes people have cast for the model on LMArena, summed over its reasoning-effort entries. This covers closed models, which have nothing to fork. Builders: for open-weight models, how many fine-tunes, adapters, quantizations and merges people have published on its Hugging Face repo, plus the repo's likes. A closed model has no repo, so its votes carry the pillar.",
     fm_signals: [
-      "GitHub contributors (open-weight FMs only)",
-      "HF likes",
+      "LMArena votes (overall category)",
+      "Hugging Face derivative models (open weights)",
+      "HF likes (open weights)",
+      "GitHub contributors (open weights, where a repo is linked)",
     ],
   },
   {
@@ -147,7 +149,7 @@ const PILLARS: PillarStory[] = [
       "Not used for applications — apps run on the user's hardware and their cost/speed depends on the model they're configured with, not the tool itself.",
     app_signals: ["— (Application entity kind has no Efficiency pillar)"],
     fm_intro:
-      "Cost from the OpenRouter catalogue, speed via the Artificial Analysis API. Blended price (the mean of the input and output $/M token prices, inverse-anchored so cheaper scores higher) and median output tokens/sec. Free listings have no price reading, so only speed counts for them. Lets a buyer see that, say, Claude Opus 4.7 and GPT-5.1 are at similar capability but very different price points.",
+      "Cost from the OpenRouter catalogue, speed via the Artificial Analysis API. Blended price (the mean of the input and output $/M token prices, inverse-anchored so cheaper scores higher) and median output tokens/sec. Free listings have no price reading, so only speed counts for them. Lets a buyer see that, say, Claude Opus 4.7 and GPT-5.1 are at similar capability but very different price points. Efficiency is capped at the model's Quality: being cheap and fast only counts as far as the model is good, so a small, weak model can't top the pillar on price alone.",
     fm_signals: [
       "Blended price (mean of input and output $/M tokens, lower is better)",
       "Median output tokens/sec",
@@ -320,11 +322,11 @@ export default function MethodologyPage() {
               Foundation model — 5 pillars
             </div>
             <ul className="mt-2 space-y-0.5 text-sm">
-              <li><span className="font-mono num">0.25</span> <strong>Adoption</strong></li>
-              <li><span className="font-mono num">0.35</span> <strong>Quality</strong></li>
-              <li><span className="font-mono num">0.20</span> <strong>Efficiency</strong></li>
+              <li><span className="font-mono num">0.45</span> <strong>Quality</strong></li>
+              <li><span className="font-mono num">0.20</span> <strong>Adoption</strong></li>
+              <li><span className="font-mono num">0.15</span> <strong>Community</strong></li>
+              <li><span className="font-mono num">0.10</span> <strong>Efficiency</strong></li>
               <li><span className="font-mono num">0.10</span> <strong>Momentum</strong></li>
-              <li><span className="font-mono num">0.10</span> <strong>Community</strong></li>
             </ul>
           </div>
         </div>
@@ -336,7 +338,7 @@ export default function MethodologyPage() {
           which would reward gaps. A pillar measured at the median still
           beats an unmeasured one. Coverage, the share of the weight
           resting on measured pillars, sits alongside every score: a
-          foundation model rated on everything except Quality has 65% coverage.
+          foundation model rated on everything except Quality has 55% coverage.
           The Models board lets you click any column header to re-sort
           by that single pillar.
         </p>
@@ -443,8 +445,20 @@ export default function MethodologyPage() {
           easy benchmarks pulling its mean up.
         </p>
         <p>
-          A coverage floor of three distinct benchmarks is required to
-          rate a model on Quality — below it the model stays Unrated.
+          Three distinct benchmarks are the full measure. Below that,
+          each missing benchmark counts as the 50th percentile: a model
+          whose only result is the top of LMArena scores (100 + 50 +
+          50) / 3 ≈ 67. Until December 2026 such a model was Unrated on
+          Quality, which with Quality the largest weight sank every
+          brand-new flagship below hundreds of older models.
+        </p>
+        <p>
+          Foundation-model weights changed at the same time. Quality
+          went from 0.35 to 0.45 and Efficiency from 0.20 to 0.10,
+          because price could cancel most of a frontier model&apos;s
+          capability lead and the top of the board was mostly cheap
+          mid-tier models. Community went from 0.10 to 0.15 once it had
+          real data, and Adoption from 0.25 to 0.20.
         </p>
         <H3>Momentum (7-day rate of change)</H3>
         <pre className="rounded-md border border-border bg-card p-4 font-mono text-sm leading-relaxed">
@@ -480,10 +494,9 @@ scaled_roc = clamp(50 + 50 × roc_7d, 0, 100)`}
           for the agent's kind, as described under the weights above.
         </p>
         <p>
-          Quality has the additional coverage floor — fewer than three
-          benchmarks means Unrated rather than a noisy single-source
-          score. New flagship releases often sit Unrated on Quality for
-          a few days until enough leaderboards pick them up.
+          Quality is Unrated only with no benchmark at all. One or two
+          benchmarks give partial credit, with the missing ones counted
+          as average, until more leaderboards pick the model up.
         </p>
 
         {/* ---------- 7. Manipulation ---------- */}

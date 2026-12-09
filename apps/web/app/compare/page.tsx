@@ -626,10 +626,8 @@ const PILLAR_SOURCES_FM: Record<string, string[]> = {
     "google_trends_score",
     "openrouter_token_volume_30d",
   ],
-  // Each FM signal lives in exactly one pillar so the mean-of-scaled-
-  // signals math stays clean. github_repos_using_model is in Adoption
-  // (ecosystem reach), Bluesky is Adoption + Momentum.
-  community: ["hf_likes", "github_contributors", "reddit_points_7d"],
+  // COMMUNITY_GROUPS_FOUNDATION_MODEL in apps/scoring compute.py.
+  community: ["lmarena_votes", "hf_derivative_models", "hf_likes", "github_contributors"],
 };
 const SIGNAL_LABEL: Record<string, string> = {
   github_stars: "GitHub stars",
@@ -638,6 +636,8 @@ const SIGNAL_LABEL: Record<string, string> = {
   github_mentions_7d: "GitHub mentions (7d)",
   hf_downloads_30d: "HF downloads (30d)",
   hf_likes: "HF likes",
+  lmarena_votes: "LMArena votes",
+  hf_derivative_models: "Models built on it (HF)",
   npm_weekly: "npm weekly",
   pypi_monthly: "PyPI monthly",
   hn_mentions_7d: "HN mentions (7d)",
