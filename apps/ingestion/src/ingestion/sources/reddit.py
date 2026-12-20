@@ -46,7 +46,8 @@ class _RedditAuth:
         if r.status_code != 200:
             return None
         data = r.json()
-        self.token = data.get("access_token")
+        token = data.get("access_token")
+        self.token = token if isinstance(token, str) else None
         self.expires_at = time.time() + (data.get("expires_in") or 3600)
         return self.token
 
