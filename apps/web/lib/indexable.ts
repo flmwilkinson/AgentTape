@@ -33,6 +33,22 @@ export function isAdultThemed(
   return ADULT_THEMED.test(`${a.slug.replace(/-/g, " ")} ${a.name} ${a.description ?? ""}`);
 }
 
+// AI jailbreak tools and "abliterated" models (fine-tunes with refusals
+// removed). Google's publisher policies are wary of content about getting
+// around safety protections, so these are never indexed either. Red-team
+// and security-research tools are caught too, on purpose: "built for
+// red-team testing" is the stock disclaimer on jailbreak-prompt repos, so
+// it can't be used to tell them apart. Phone jailbreaks (iOS tweaks,
+// iPhone automation) aren't about AI safety and stay indexable.
+const SAFETY_BYPASS = /\b(jail\s?break\w*|abliterat\w*)\b/i;
+const DEVICE_JAILBREAK = /\b(ios|iphone|ipad)\b/i;
+export function isSafetyBypassTool(
+  a: Pick<AgentSummary, "slug" | "name" | "description">,
+): boolean {
+  const text = `${a.slug.replace(/-/g, " ")} ${a.name} ${a.description ?? ""}`;
+  return SAFETY_BYPASS.test(text) && !DEVICE_JAILBREAK.test(text);
+}
+
 // Minimum AgentScore to be indexed. Since the December 2026 scoring
 // change an unmeasured pillar counts at 0.75 x the kind's median
 // instead of zero, so scores sit higher than before. Applications
@@ -93,6 +109,7 @@ export function agentIsIndexable(
   // Only a placeholder blurb: the page has nothing written about it.
   if (isPlaceholderDescription(a.description)) return false;
   if (isAdultThemed(a)) return false;
+  if (isSafetyBypassTool(a)) return false;
   const min =
     a.entity_kind === "foundation_model"
       ? MIN_SCORE_FOUNDATION_MODEL

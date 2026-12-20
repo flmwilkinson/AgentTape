@@ -1,87 +1,46 @@
 # Next steps for Fran
 
-What's left that only you can do (server, accounts, decisions), as of
-20 December 2026. Work top to bottom: section 1 matters most.
+What's left that only you can do (accounts, decisions), as of
+20 December 2026. The server deploy (section 1) is done; start at section 2.
 
 | # | What | Where | Time | Status |
 |---|---|---|---|---|
-| 1 | Deploy the server | Hetzner, over SSH | ~20 min | **Not done.** The live site still runs the old scoring |
+| 1 | Deploy the server | Contabo, over SSH | - | **Done 20 Dec.** New scoring is live |
 | 2 | AdSense: wait, then reapply | AdSense dashboard | 5 min, from mid-January | Waiting (rejected 8 Dec) |
 | 3 | Search Console and Bing | Google / Bing webmaster sites | 15 min | To do |
 | 4 | Build traffic and publish | Anywhere | Ongoing | To do |
-| 5 | Decisions for Claude | Reply in a session | 2 min | Waiting on you |
+| 5 | Decisions for Claude | Reply in a session | 2 min | 2 of 5 done; 3 waiting on you |
 
 ---
 
-## 1. Deploy the server (do this first)
+## 1. Deploy the server: done 20 Dec
 
-Three finished changes are on `main` but not running. On 20 Dec the live
-API still showed no Community score for any model, and the old Efficiency
-formula:
+`21f93e8` was deployed to the Contabo server (`5.189.139.144`) on
+20 Dec. Migrations 0014 and 0015 ran, the data fills ran, and the new
+scoring is live:
 
-- **Scoring v2** (6 Dec): a pillar with no data counts at 0.75 of the
-  median instead of zero.
-- **Capability first** (`72ab9f7`, 9 Dec): Quality 45% / Efficiency 10%,
-  partial credit for new models, Community data from LMArena and Hugging
-  Face.
-- **Value pricing** (`a7e747d`, 9 Dec): Efficiency compares price with the
-  cheapest equally good model. This change also fixes the Artificial
-  Analysis feed, which has saved **nothing since 4 Nov**: AA retired its
-  old API. That gap is most of why many new models show no benchmarks.
+- **Community scores:** 98 of the top 100 models have one (none before).
+- **Artificial Analysis is saving again:** 812 models fetched, 227
+  matched. The key works (it uses AA's free-tier endpoint).
+- **Efficiency:** Claude Opus 5.5 is at 88 (it was 43).
+- **Top of /models:** Claude Opus 5.5, Claude Sonnet 5.5, Gemini 4 Argon,
+  Muse Spark 1.3, Claude Fable 5.1.
+- One leaderboard feed, MMLU-Pro, returned 0 rows (see Known gaps).
 
-The website half of all three is already live on Vercel. The methodology
-page describes the new formulas, so the site is ahead of its own scores
-until you deploy.
-
-### Before you start: the Artificial Analysis key
-
-The ingestor reads `ARTIFICIAL_ANALYSIS_API_KEY` from `/opt/agenttape/.env`.
-
-- [ ] SSH in and check the line is there: `grep -c ARTIFICIAL_ANALYSIS_API_KEY /opt/agenttape/.env`
-      (prints `1` if it is; this doesn't show the key).
-- [ ] Log in at [artificialanalysis.ai](https://artificialanalysis.ai) and
-      check your key is still active. Get a new one if it isn't, and put
-      it in `.env` as `ARTIFICIAL_ANALYSIS_API_KEY=...`.
-
-Without the key, everything else still works; you just won't get AA
-benchmarks, speeds or cost per task.
-
-### Deploy
+### Deploying next time
 
 ```bash
-ssh deploy@<your-hetzner-ip>
+ssh deploy@5.189.139.144
 cd /opt/agenttape
 git pull
 docker compose -f infra/cloud/docker-compose.cloud.yml up -d --build
-# `up` runs the database migrations (0014, 0015) before the services start.
-
-# Fill the new data now instead of waiting for the 03:30 UTC daily run:
-C="docker compose -f infra/cloud/docker-compose.cloud.yml"
-$C exec ingestion python -m ingestion.run lmarena_votes
-$C exec ingestion python -m ingestion.run hf_model_hub
-$C exec ingestion python -m ingestion.run fm_leaderboards
-$C exec ingestion python -m ingestion.run openrouter_price_blended
-$C exec ingestion python -m ingestion.run artificial_analysis
-$C exec scoring python -m scoring.run recompute
+# `migrate` runs alembic upgrade head before the services start.
 ```
 
-### Check it worked
-
-- [ ] The `artificial_analysis` run logs a line like
-      `artificial_analysis: <N> models from https://artificialanalysis.ai/api/v2/language/models`
-      (or `.../free`), with N in the hundreds. If it says `no ARTIFICIAL_ANALYSIS_API_KEY` or
-      returned 401/403, see the key step above.
-- [ ] Models now have Community scores (about 280 of them):
-
-  ```bash
-  curl -s "https://api.agenttape.com/agents?entity_kind=foundation_model&sort=score&limit=5" \
-    | python3 -c "import json,sys; [print(a['name'], a['score']['agent_score'], 'community', a['score']['community']) for a in json.load(sys.stdin)['items']]"
-  ```
-
-- [ ] The top of agenttape.com/models looks roughly like the simulation:
-      Claude Sonnet 5.5, Claude Opus 5.5, Claude Fable 5.1, GLM 5.3 Flash,
-      Gemini 3.8 Flash. New AA data will move it a little.
-- [ ] Claude Opus 5.5's Efficiency is about 87 (it was 43).
+The build takes about 25 minutes, mostly the discovery image. If you
+change `/opt/agenttape/.env` while a build is running, run
+`docker compose -f infra/cloud/docker-compose.cloud.yml up -d --force-recreate --no-deps <service>`
+afterwards: compose reads `.env` when the build starts, not when it ends.
 
 ### If something looks wrong
 
@@ -101,10 +60,10 @@ every change are in `docs/fm-scoring-2026-12.md` and
 
 ### While you're on the server
 
-- [ ] **Bluesky:** no model has Bluesky data. Check `.env` has
-      `BLUESKY_HANDLE` and `BLUESKY_APP_PASSWORD`. Use an app password
-      from [bsky.app/settings/app-passwords](https://bsky.app/settings/app-passwords),
-      not your login.
+- [x] **Bluesky:** done 20 Dec. The old password in `.env` wasn't an app
+      password, so every login failed and the account got rate-limited
+      until about 04:00 UTC on 21 Dec. A new app password is in `.env`;
+      Bluesky data starts once the limit lifts.
 - [ ] **Reddit (optional):** the Reddit signals are off without
       `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` and `REDDIT_USER_AGENT`.
       Register a "script" app at
@@ -179,13 +138,12 @@ This is what Google means by "user interest" and "consistent presence".
 
 Reply "yes" or "no" to any of these in a session and Claude will do it.
 
-- [ ] **Remove the mypy / OpenTelemetry article** ("Fixing mypy's 'Call
-      to untyped function LoggingInstrumentor'"), or move it to the GitHub
-      repo. It's about this project's own code, off the site's topic,
-      which Google's guidance warns against.
-- [ ] **Hide jailbreak-tool pages from Google** (e.g. `/agents/ai-jailbreak`),
-      as was done for adult-themed agents. Google's publisher policies are
-      wary of content about getting around safety protections.
+- [x] **Remove the mypy / OpenTelemetry article.** Done 20 Dec: moved
+      off the site to `docs/articles/`.
+- [x] **Hide jailbreak-tool pages from Google.** Done 20 Dec: AI
+      jailbreak tools and "abliterated" models are noindexed and out of
+      the sitemap (`isSafetyBypassTool` in `apps/web/lib/indexable.ts`).
+      iPhone/iOS jailbreak tools stay indexed.
 - [ ] **Re-index hidden pages that earn search clicks**: needs the list
       from section 3.
 - [ ] **Send the Models, Trending, New and Sectors tables in the page
@@ -201,7 +159,10 @@ Reply "yes" or "no" to any of these in a session and Claude will do it.
 ## Known gaps (later work, no action needed now)
 
 - **Benchmarks:** 119 of 296 current text models had none on 9 Dec. The
-  Artificial Analysis fix in section 1 should cut this a lot.
+  Artificial Analysis feed is saving again since 20 Dec, which should cut
+  this a lot.
+- **MMLU-Pro leaderboard feed** fetched 0 rows on 20 Dec; its source
+  has probably moved.
 - **Social "talk" signals** (Hacker News, Bluesky, GitHub mentions, news)
   are mostly zero. The GitHub mentions query looks broken.
 - **LMArena votes favour older models**, because votes pile up over a
