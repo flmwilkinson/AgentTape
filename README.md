@@ -37,4 +37,6 @@ make dev       # bring up Postgres, Redis, all 5 Python services
 cd apps/web && pnpm dev
 ```
 
-See [docs/architecture.md](docs/architecture.md) for design.
+See [docs/architecture.md](docs/architecture.md) for design, and
+[NEXT-STEPS.md](NEXT-STEPS.md) for the deploy and account tasks still
+waiting.
