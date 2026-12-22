@@ -8,18 +8,18 @@ import { SearchCombobox } from "@/components/search-combobox";
 import { CompareNavLink } from "@/components/compare-tray";
 import { ThemeToggle } from "@/components/theme-toggle";
 
-// Top nav. The product is a directory + index of AI-agent stocks; the
-// labels intentionally use the stock-exchange vocabulary the user
-// already understands. The search box autocompletes via /search/suggest
+// Top nav, most-wanted first: the two rankings (Models, then agents by
+// Sector), then what changed, then the baskets. Keep the order the same
+// in nav-mobile.tsx and site-footer.tsx. The search box autocompletes via /search/suggest
 // so a user typing "gemini" gets Gemini matches first, not unrelated
 // description hits.
 const NAV: { href: string; label: string }[] = [
-  { href: "/", label: "Floor" },
-  { href: "/indexes", label: "Indexes" },
+  { href: "/", label: "Home" },
   { href: "/models", label: "Models" },
   { href: "/sectors", label: "Sectors" },
   { href: "/trending", label: "Trending" },
   { href: "/new", label: "New" },
+  { href: "/indexes", label: "Indexes" },
   { href: "/search", label: "Search" },
   { href: "/articles", label: "Articles" },
 ];

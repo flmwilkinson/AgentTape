@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { crossesScoringChange } from "@/lib/scoring-change";
 import { formatScore } from "@/lib/format";
 import type { IndexSummary } from "@/lib/api-client";
 import { INDEX_SUMMARIES } from "@/lib/index-summaries";
@@ -20,8 +21,11 @@ interface IndexCardProps {
 
 export function IndexCard({ index, history, topThree, className }: IndexCardProps) {
   const composite = index.composite_value;
+  // History is 30 days. While that reaches back past a scoring change the
+  // difference is the formula, not the market, so don't show it as a gain.
+  const rescored = crossesScoringChange("30d");
   const delta =
-    history && history.length >= 2
+    !rescored && history && history.length >= 2
       ? composite !== null && history[0] !== 0
         ? composite - history[0]
         : null
@@ -59,13 +63,19 @@ export function IndexCard({ index, history, topThree, className }: IndexCardProp
           {delta !== null && (
             <div className="mt-0.5">
               <MoverChip delta={delta} unit="score" variant="outline" />
+              <span className="ml-1 text-[10px] text-muted-foreground">30d</span>
             </div>
           )}
         </div>
       </div>
 
       {history && history.length > 0 && (
-        <Sparkline values={history} width={264} height={48} />
+        <Sparkline
+          values={history}
+          width={264}
+          height={48}
+          color={rescored ? "neutral" : "auto"}
+        />
       )}
 
       {topThree && topThree.length > 0 && (
@@ -90,7 +100,8 @@ export function IndexCard({ index, history, topThree, className }: IndexCardProp
       )}
       {(!topThree || topThree.length === 0) && (
         <div className="hairline pt-3 text-xs text-muted-foreground">
-          {index.members_count} constituents
+          {index.members_count}{" "}
+          {index.slug === "fm-50" ? "models" : "agents"}
         </div>
       )}
     </Link>

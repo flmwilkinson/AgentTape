@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import {
@@ -15,11 +15,12 @@ import {
 } from "recharts";
 import { cn } from "@/lib/utils";
 import { api, type AgentDetail, type SignalSeries } from "@/lib/api-client";
+import { LoadError } from "@/components/load-error";
 import { Sparkline } from "@/components/sparkline";
 
 // One panel that does what three did:
 //
-//   • Score breakdown chart (time-series of headline + 4 pillars)
+//   • Score breakdown chart (time-series of headline + pillars)
 //   • Pillar contributions (which signals fed each pillar, with the
 //     scaled numbers that produced the score)
 //   • 24h "what moved" deltas (now a badge on each pillar header)
@@ -46,6 +47,7 @@ const PILLAR_COLORS = {
   quality: "hsl(var(--pillar-quality))",
   momentum: "hsl(var(--pillar-momentum))",
   community: "hsl(var(--pillar-community))",
+  efficiency: "hsl(var(--pillar-efficiency))",
 } as const;
 
 const SERIES = [
@@ -54,6 +56,8 @@ const SERIES = [
   { key: "quality", label: "Quality", color: PILLAR_COLORS.quality, width: 1.5 },
   { key: "momentum", label: "Momentum", color: PILLAR_COLORS.momentum, width: 1.5 },
   { key: "community", label: "Community", color: PILLAR_COLORS.community, width: 1.5 },
+  // Models only; the chart leaves it out for applications.
+  { key: "efficiency", label: "Efficiency", color: PILLAR_COLORS.efficiency, width: 1.5 },
 ] as const;
 
 // Mirror of the unified scoring formula in apps/scoring. Anchors must
@@ -140,6 +144,15 @@ const APPLICATION_PILLARS = {
   ],
 };
 
+// Price is scored against the cheapest equally good model and not on a
+// fixed scale (ValueFrontier in compute.py), so the panel shows these
+// readings raw, without a per-signal 0-100 value.
+const FM_EFFICIENCY = [
+  "aa_cost_per_task",
+  "openrouter_price_blended",
+  "output_tokens_per_second",
+];
+
 const FOUNDATION_MODEL_PILLARS = {
   adoption: [
     "hf_downloads_30d",
@@ -156,7 +169,7 @@ const FOUNDATION_MODEL_PILLARS = {
     "github_repos_using_model",
     "news_mentions_30d",
   ],
-  quality: ["benchmark_score", "arxiv_citations"],
+  quality: ["benchmark_score"],
   momentum: [
     "hf_downloads_30d",
     "hn_mentions_7d",
@@ -207,6 +220,9 @@ const SOURCE_LABELS: Record<string, string> = {
   mastodon_mentions_7d: "Mastodon mentions (7d)",
   lmarena_votes: "LMArena votes",
   hf_derivative_models: "Models built on it (HF)",
+  aa_cost_per_task: "Cost per benchmark task ($)",
+  openrouter_price_blended: "Blended price ($/M tokens)",
+  output_tokens_per_second: "Output speed (tokens/s)",
 };
 
 // Each signal has prerequisites on the agent record. github_stars
@@ -251,13 +267,23 @@ function applicabilityFor(source: string, agent: AgentDetail): boolean {
   }
 }
 
+const NO_SIGNALS: SignalSeries[] = [];
+
 interface Props {
   slug: string;
   agent: AgentDetail;
-  signals: SignalSeries[];
+  // null when the server couldn't fetch them; the panel then fetches
+  // them itself rather than showing "no signals".
+  signals: SignalSeries[] | null;
+  initialBenchmarks: Awaited<ReturnType<typeof api.agentBenchmarks>> | null;
 }
 
-export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
+export function ScoreBreakdownPanel({
+  slug,
+  agent,
+  signals: initialSignals,
+  initialBenchmarks,
+}: Props) {
   const [window, setWindow] = useState<Window>("all");
   // Multi-open accordion: opening one pillar leaves any others
   // already open in place. Adoption is open by default so the
@@ -271,7 +297,20 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
       return next;
     });
 
-  const { data: history } = useQuery({
+  const signalsQuery = useQuery({
+    queryKey: ["agent-signals", slug, "30d"],
+    queryFn: () => api.agentSignals(slug, { window: "30d" }),
+    initialData: initialSignals ?? undefined,
+    staleTime: 5 * 60_000,
+  });
+  const signals = signalsQuery.data ?? NO_SIGNALS;
+
+  const {
+    data: history,
+    isError: historyFailed,
+    isFetching: historyFetching,
+    refetch: retryHistory,
+  } = useQuery({
     queryKey: ["score-history", slug, window],
     queryFn: () => api.agentScoreHistory(slug, window),
   });
@@ -286,6 +325,8 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
   const { data: benchmarks } = useQuery({
     queryKey: ["agent-benchmarks", slug],
     queryFn: () => api.agentBenchmarks(slug),
+    initialData: initialBenchmarks ?? undefined,
+    staleTime: 5 * 60_000,
   });
 
   const points = (history ?? []).map((p) => ({
@@ -295,18 +336,36 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
     quality: p.quality,
     momentum: p.momentum,
     community: p.community,
+    efficiency: p.efficiency,
   }));
 
+  // "24 hours ago" is unknown until the page is running in the browser.
+  // The server's HTML can be hours old, and a different answer here made
+  // React discard that HTML and redraw the page.
+  const [dayAgo, setDayAgo] = useState<number | null>(null);
+  useEffect(() => setDayAgo(Date.now() - 24 * 60 * 60 * 1000), []);
+
+  // The scorer writes a row only when a score changes, so the last row
+  // before the cutoff is what the pillars read a day ago.
+  const pillarsDayAgo =
+    dayAgo == null ? undefined : points.filter((p) => p.t <= dayAgo).at(-1);
+  const pillarDelta = (key: PillarKey) => {
+    const now = agent.score?.[key];
+    const then = pillarsDayAgo?.[key];
+    return now != null && then != null ? now - then : null;
+  };
+
+  const isModel = agent.entity_kind === "foundation_model";
   const pillarMap =
-    agent.entity_kind === "foundation_model"
+    isModel
       ? FOUNDATION_MODEL_PILLARS
       : APPLICATION_PILLARS;
 
   // Latest reading per signal source + 24h-old reading for delta.
   // Benchmarks are merged in here so Quality reads as a real signal.
   const sigState = useMemo(
-    () => buildSignalState(signals, benchmarks ?? []),
-    [signals, benchmarks],
+    () => buildSignalState(signals, benchmarks ?? [], dayAgo),
+    [signals, benchmarks, dayAgo],
   );
 
   // Time-series of raw values per source — fuels the per-signal
@@ -341,10 +400,13 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
   const applicabilityFn = (s: string) =>
     sigState.has(s) || applicabilityFor(s, agent);
   const rows: PillarRow[] = [
-    buildPillar("Adoption", "adoption", agent.score?.adoption, pillarMap.adoption, sigState, false, applicabilityFn),
-    buildPillar("Quality", "quality", agent.score?.quality, pillarMap.quality, sigState, false, applicabilityFn),
-    buildPillar("Momentum", "momentum", agent.score?.momentum, pillarMap.momentum, sigState, true, applicabilityFn),
-    buildPillar("Community", "community", agent.score?.community, pillarMap.community, sigState, false, applicabilityFn),
+    buildPillar("Adoption", "adoption", agent.score?.adoption, pillarDelta("adoption"), pillarMap.adoption, sigState, false, applicabilityFn),
+    buildPillar("Quality", "quality", agent.score?.quality, pillarDelta("quality"), pillarMap.quality, sigState, false, applicabilityFn),
+    buildPillar("Momentum", "momentum", agent.score?.momentum, pillarDelta("momentum"), pillarMap.momentum, sigState, true, applicabilityFn),
+    buildPillar("Community", "community", agent.score?.community, pillarDelta("community"), pillarMap.community, sigState, false, applicabilityFn),
+    ...(isModel
+      ? [buildPillar("Efficiency", "efficiency", agent.score?.efficiency, pillarDelta("efficiency"), FM_EFFICIENCY, sigState, false, applicabilityFn)]
+      : []),
   ];
 
   return (
@@ -355,8 +417,8 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
             Score breakdown
           </div>
           <div className="text-[11px] text-muted-foreground">
-            Headline plus the four pillars over time. Click any pillar
-            below to see the signals feeding it.
+            The score and its pillars over time. Open a pillar to see the
+            signals behind it.
           </div>
         </div>
         <div className="inline-flex rounded-md border border-border bg-background p-0.5">
@@ -379,12 +441,14 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
       </div>
 
       <div className="px-2 py-3">
-        {history === undefined ? (
+        {historyFailed ? (
+          <LoadError onRetry={() => void retryHistory()} retrying={historyFetching} />
+        ) : history === undefined ? (
           // History loads in the browser. Until it arrives (and in the
           // server-rendered HTML) hold the chart's space rather than
           // claiming there's no history, which every agent page used
           // to say before the chart filled in.
-          <div className="h-[300px]" aria-hidden />
+          <div className="h-[300px] animate-pulse rounded-sm bg-muted/30" aria-hidden />
         ) : points.length < 2 ? (
           <div className="px-4 py-12 text-center text-xs text-muted-foreground">
             Not enough score history in this window yet — try a wider one.
@@ -434,7 +498,7 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
                 isAnimationActive={false}
               />
               <Legend iconType="line" wrapperStyle={{ fontSize: 10, paddingTop: 8 }} />
-              {SERIES.map((s) => (
+              {SERIES.filter((s) => isModel || s.key !== "efficiency").map((s) => (
                 <Line
                   key={s.key}
                   type="monotone"
@@ -485,9 +549,9 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
                       hide on phones to keep the row free for the
                       delta. Reappears above 640px. */}
                   <span className="hidden text-[11px] text-muted-foreground sm:inline">
-                    {r.contributing.length}/{r.total} signals
+                    {signalsQuery.data ? `${r.contributing.length}/${r.total} signals` : ""}
                   </span>
-                  {r.delta24h != null && r.delta24h !== 0 && (
+                  {r.delta24h != null && Math.abs(r.delta24h) >= 0.005 && (
                     <span
                       className={cn(
                         "ml-auto shrink-0 font-mono text-xs",
@@ -502,11 +566,18 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
                 </button>
                 {open && (
                   <div className="border-t border-border bg-subtle/30 px-4 py-3 text-sm">
-                    {r.contributing.length === 0 ? (
+                    {signalsQuery.isError && r.contributing.length === 0 ? (
+                      <LoadError
+                        onRetry={() => void signalsQuery.refetch()}
+                        retrying={signalsQuery.isFetching}
+                      />
+                    ) : signalsQuery.isLoading ? (
+                      <p className="text-muted-foreground">Loading signals…</p>
+                    ) : r.contributing.length === 0 ? (
                       <p className="text-muted-foreground">
                         No signals on file for this pillar yet.
                         {r.score == null
-                          ? " It adds nothing to the AgentScore until one arrives."
+                          ? " Until one arrives it counts at 0.75 × the typical score."
                           : null}
                       </p>
                     ) : (
@@ -550,9 +621,9 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
                                   <span className="num">
                                     {c.raw_label}
                                   </span>
-                                  <span className="num">
-                                    → {c.scaled_label}
-                                  </span>
+                                  {c.scaled_label && (
+                                    <span className="num">→ {c.scaled_label}</span>
+                                  )}
                                 </div>
                                 <Sparkline
                                   values={series}
@@ -565,11 +636,6 @@ export function ScoreBreakdownPanel({ slug, agent, signals }: Props) {
                             );
                           })}
                         </div>
-                        <p className="mt-3 font-mono text-[11px] text-muted-foreground">
-                          Pillar = mean of {r.contributing.length}{" "}
-                          scaled value{r.contributing.length === 1 ? "" : "s"} ={" "}
-                          {r.score == null ? "—" : r.score.toFixed(1)}.
-                        </p>
                       </>
                     )}
                     {/* Signals with no data, folded away. Listed in
@@ -632,10 +698,10 @@ type BenchmarkRow = {
 
 function buildSignalState(
   signals: SignalSeries[],
-  benchmarks: BenchmarkRow[] = [],
+  benchmarks: BenchmarkRow[],
+  cutoff: number | null,
 ): Map<string, SignalState> {
   const out = new Map<string, SignalState>();
-  const cutoff = Date.now() - 24 * 60 * 60 * 1000;
   for (const s of signals) {
     if (!s.points || s.points.length === 0) continue;
     const sorted = [...s.points].sort(
@@ -643,9 +709,10 @@ function buildSignalState(
         new Date(a.captured_at).getTime() - new Date(b.captured_at).getTime(),
     );
     const latest = sorted.at(-1)!;
-    const olderPts = sorted.filter(
-      (p) => new Date(p.captured_at).getTime() <= cutoff,
-    );
+    const olderPts =
+      cutoff == null
+        ? []
+        : sorted.filter((p) => new Date(p.captured_at).getTime() <= cutoff);
     const prior = olderPts.length > 0 ? olderPts.at(-1)!.value : null;
     out.set(s.source, { latest: latest.value, prior24h: prior });
   }
@@ -695,6 +762,8 @@ function scaleSignal(source: string, value: number): number | null {
 
 function formatCount(n: number): string {
   const a = Math.abs(n);
+  if (a >= 1e12) return `${(n / 1e12).toFixed(1)}T`;
+  if (a >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
   if (a >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
   if (a >= 1_000) return `${(n / 1_000).toFixed(1)}k`;
   if (Number.isInteger(n)) return String(n);
@@ -712,7 +781,7 @@ function formatTick(t: number, window: Window): string {
 interface ContribRow {
   source: string;
   raw_label: string;
-  scaled_label: string;
+  scaled_label: string | null;
   delta24h: number | null;
   delta24hPctLabel: string;
 }
@@ -728,10 +797,13 @@ interface PillarRow {
   delta24h: number | null;
 }
 
+type PillarKey = "adoption" | "quality" | "momentum" | "community" | "efficiency";
+
 function buildPillar(
   label: string,
-  key: string,
+  key: PillarKey,
   score: number | null | undefined,
+  delta24h: number | null,
   sources: string[],
   sigState: Map<string, SignalState>,
   isMomentum: boolean,
@@ -740,8 +812,6 @@ function buildPillar(
   const contributing: ContribRow[] = [];
   const missing: string[] = [];
   const not_applicable: string[] = [];
-  const scaledNow: number[] = [];
-  const scaledPrior: number[] = [];
 
   for (const s of sources) {
     const state = sigState.get(s);
@@ -758,15 +828,19 @@ function buildPillar(
       continue;
     }
     const scaledValue = scaleSignal(s, state.latest);
+    if (scaledValue == null && key === "efficiency") {
+      contributing.push({
+        source: s,
+        raw_label: String(Number(state.latest.toPrecision(3))),
+        scaled_label: null,
+        delta24h: null,
+        delta24hPctLabel: "",
+      });
+      continue;
+    }
     if (scaledValue == null) {
       missing.push(s);
       continue;
-    }
-    scaledNow.push(scaledValue);
-    let priorScaled: number | null = null;
-    if (state.prior24h != null) {
-      priorScaled = scaleSignal(s, state.prior24h);
-      if (priorScaled != null) scaledPrior.push(priorScaled);
     }
     const rawDelta =
       state.prior24h != null ? state.latest - state.prior24h : null;
@@ -789,20 +863,6 @@ function buildPillar(
             : "",
     });
   }
-
-  // 24h pillar delta (if we have prior readings for at least the same
-  // sources we used now, the difference of pillar means is a fair
-  // approximation of the per-pillar 24h move).
-  const meanNow =
-    scaledNow.length > 0
-      ? scaledNow.reduce((a, b) => a + b, 0) / scaledNow.length
-      : null;
-  const meanPrior =
-    scaledPrior.length > 0
-      ? scaledPrior.reduce((a, b) => a + b, 0) / scaledPrior.length
-      : null;
-  const delta24h =
-    meanNow != null && meanPrior != null ? meanNow - meanPrior : null;
 
   return {
     label,

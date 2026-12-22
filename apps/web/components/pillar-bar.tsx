@@ -2,7 +2,7 @@
 
 import { cn } from "@/lib/utils";
 
-// Four pillars laid out horizontally as one stacked bar where each
+// The pillars laid out horizontally as one stacked bar where each
 // segment width is the pillar's *contribution* to the headline (its
 // score * its weight). The widths sum to the headline visually, so the
 // bar reads like a recipe.
@@ -14,43 +14,66 @@ import { cn } from "@/lib/utils";
 // so they stay in lock-step with the score-breakdown chart and the
 // per-signal chart. If you change the tokens, every pillar surface
 // updates automatically — never hardcode a pillar HSL.
-const PILLARS: {
-  key: "adoption" | "quality" | "momentum" | "community";
-  label: string;
-  weight: number; // matches scoring service config defaults
-  color: string;
-}[] = [
-  { key: "adoption", label: "Adoption", weight: 0.35, color: "hsl(var(--pillar-adoption))" },
-  { key: "quality", label: "Quality", weight: 0.3, color: "hsl(var(--pillar-quality))" },
-  { key: "momentum", label: "Momentum", weight: 0.2, color: "hsl(var(--pillar-momentum))" },
-  { key: "community", label: "Community", weight: 0.15, color: "hsl(var(--pillar-community))" },
-];
+type PillarKey = "adoption" | "quality" | "momentum" | "community" | "efficiency";
+
+// Weights mirror apps/scoring/src/scoring/config.py (weight_app_*,
+// weight_fm_*). Change them together.
+const WEIGHTS: Record<"application" | "foundation_model", [PillarKey, number][]> = {
+  application: [
+    ["adoption", 0.4],
+    ["community", 0.3],
+    ["quality", 0.2],
+    ["momentum", 0.1],
+  ],
+  foundation_model: [
+    ["quality", 0.45],
+    ["adoption", 0.2],
+    ["community", 0.15],
+    ["efficiency", 0.1],
+    ["momentum", 0.1],
+  ],
+};
+
+const LABELS: Record<PillarKey, string> = {
+  adoption: "Adoption",
+  quality: "Quality",
+  momentum: "Momentum",
+  community: "Community",
+  efficiency: "Efficiency",
+};
 
 interface Score {
   adoption: number | null;
   quality: number | null;
   momentum: number | null;
   community: number | null;
+  efficiency?: number | null;
 }
 
 interface PillarBarProps {
   score: Score;
+  entityKind: string;
   // Compact: just the bar, no label legend (used in TickerCards).
   variant?: "compact" | "full";
   className?: string;
 }
 
-export function PillarBar({ score, variant = "full", className }: PillarBarProps) {
+export function PillarBar({ score, entityKind, variant = "full", className }: PillarBarProps) {
   // Each segment width = (pillar value / 100) * weight, normalized so
-  // the four segments fill the bar at full pillar score.
-  const segments = PILLARS.map((p) => {
-    const v = score[p.key];
+  // the segments fill the bar at full pillar score.
+  const weights =
+    WEIGHTS[entityKind === "foundation_model" ? "foundation_model" : "application"];
+  const segments = weights.map(([key, weight]) => {
+    const v = score[key] ?? null;
     return {
-      ...p,
+      key,
+      label: LABELS[key],
+      weight,
+      color: `hsl(var(--pillar-${key}))`,
       value: v,
       // Bar contribution: the pillar's weighted slice on the 0-100 scale,
       // already represented as a percentage of the bar's total width.
-      width: v == null ? 0 : (v / 100) * p.weight * 100,
+      width: v == null ? 0 : (v / 100) * weight * 100,
     };
   });
 
@@ -100,10 +123,15 @@ export function PillarBar({ score, variant = "full", className }: PillarBarProps
       </div>
 
       {variant === "full" && (
-        // 2x2 on mobile, 4-up on >= sm. Four columns at 320px makes
-        // "Momentum" + value collide into the next cell; 2x2 keeps
+        // 2-up on mobile, one row on >= sm. Four columns at 320px makes
+        // "Momentum" + value collide into the next cell; two keep
         // each chip readable without truncation.
-        <div className="grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-muted-foreground sm:grid-cols-4 sm:gap-2">
+        <div
+          className={cn(
+            "grid grid-cols-2 gap-x-3 gap-y-1.5 text-[11px] text-muted-foreground sm:gap-2",
+            segments.length === 5 ? "sm:grid-cols-5" : "sm:grid-cols-4",
+          )}
+        >
           {segments.map((s) => (
             <div key={s.key} className="flex items-center gap-1.5 min-w-0">
               <span

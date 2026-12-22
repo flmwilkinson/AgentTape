@@ -15,6 +15,7 @@ import asyncio
 import logging
 import re
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any, ClassVar
 
@@ -163,13 +164,13 @@ class BlueskyMentions7dIngestor(Ingestor):
             # FMs: the phrase query over-matches sibling versions
             # ("GPT-5" also returns GPT-5.6 posts), so count only
             # posts whose text has the model name at a word boundary.
-            pattern = (
-                word_boundary_regex(fm_search_tokens(a))
-                if a.entity_kind == "foundation_model"
-                else None
-            )
+            matches: Callable[[str], object] | None
+            if a.entity_kind == "foundation_model":
+                matches = word_boundary_regex(fm_search_tokens(a)).search
+            else:
+                matches = _common_word_filter(a)
             async with sem:
-                count = await _count(self._http, headers, term, since, pattern)
+                count = await _count(self._http, headers, term, since, matches)
             if count is None:
                 return None
             return SignalReading(
@@ -197,6 +198,28 @@ def _query_for(a: AgentRow) -> str | None:
     return f'"{name}"' if " " in name else name
 
 
+# Words that make it likely a post is about software and not, say, juice.
+_AI_CONTEXT = re.compile(
+    r"\b(ai|llms?|agents?|agentic|mcp|claude|gpt|chatgpt|codex|gemini|ollama|github)\b",
+    re.IGNORECASE,
+)
+
+
+def _common_word_filter(a: AgentRow) -> Callable[[str], object] | None:
+    """For an app whose name is one plain word, the test a post must pass.
+
+    A search for "juice" or "orca" returns every post with that word, and
+    those counts filled the Community pillar. Such a post counts only if
+    it has the name and also reads as being about AI. Names with a digit,
+    hyphen or space are distinctive enough to take as they are.
+    """
+    name = (a.github_repo or a.slug or "").split("/")[-1].strip()
+    if not re.fullmatch(r"[A-Za-z]+", name):
+        return None
+    word = re.compile(rf"(?<![\w-]){name}(?![\w-])", re.IGNORECASE)
+    return lambda text: word.search(text) and _AI_CONTEXT.search(word.sub(" ", text))
+
+
 # searchPosts pages are 100 posts; five pages bounds the per-agent
 # cost while covering anything short of a viral launch week.
 MAX_PAGES = 5
@@ -207,11 +230,11 @@ async def _count(
     headers: dict[str, str],
     query: str,
     since: str,
-    pattern: re.Pattern[str] | None = None,
+    matches: Callable[[str], object] | None = None,
 ) -> int | None:
     """Posts matching the query in the past week, or None on failure.
 
-    With ``pattern`` only posts whose text matches it are counted.
+    With ``matches`` only posts whose text passes it are counted.
     """
     count = 0
     cursor: str | None = None
@@ -234,12 +257,12 @@ async def _count(
         except ValueError:
             return None
         posts = data.get("posts") or []
-        if pattern is None:
+        if matches is None:
             count += len(posts)
         else:
             for p in posts:
                 text = ((p.get("record") or {}).get("text")) or ""
-                if pattern.search(text):
+                if matches(text):
                     count += 1
         cursor = data.get("cursor")
         if not cursor or len(posts) < 100:

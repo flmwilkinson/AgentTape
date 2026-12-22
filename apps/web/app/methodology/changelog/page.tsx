@@ -66,17 +66,45 @@ export default function MethodologyChangelogPage() {
         Methodology · changelog
       </div>
       <h1 className="editorial mt-3 text-3xl font-semibold leading-tight md:text-4xl">
-        Every change is a commit.
+        What changed, and when
       </h1>
+      <section className="mt-8 max-w-2xl rounded-md border border-border bg-card p-5 text-sm leading-relaxed text-foreground/90">
+        <h2 className="text-base font-semibold">20 December 2026: new scoring formula</h2>
+        <p className="mt-2 text-muted-foreground">
+          Every score was recalculated at about 21:00 UTC, and most rose. The
+          six indexes jumped by 6 to 12 points in an hour. That was the
+          formula, not the market, so don&apos;t compare scores from before and
+          after.
+        </p>
+        <ul className="mt-3 list-disc space-y-1.5 pl-5">
+          <li>
+            For models, Quality now counts for 45% (was 35%) and Efficiency for
+            10% (was 20%). Cheap mid-tier models had been outranking better ones.
+          </li>
+          <li>
+            Efficiency compares a model&apos;s price with the cheapest equally
+            good model. It used to compare with a fixed price.
+          </li>
+          <li>
+            Model Community scores now use LMArena votes and models built on
+            open weights. Before, no model had any Community data.
+          </li>
+          <li>
+            Missing data counts at three quarters of the typical score. It used
+            to count as zero.
+          </li>
+          <li>
+            Models with one or two benchmarks get partial credit for Quality.
+            They used to be unrated.
+          </li>
+        </ul>
+      </section>
+      <h2 className="editorial mt-12 text-2xl font-semibold leading-tight">
+        Every commit
+      </h2>
       <p className="mt-4 max-w-2xl text-base text-muted-foreground">
-        Pillar weights, scoring rules, index definitions and the public
-        methodology page live in the open repository. This list is generated
-        from{" "}
-        <code className="font-mono text-xs bg-muted px-1.5 py-0.5 rounded">
-          git log
-        </code>{" "}
-        at build time — there is no separate "changelog file" we could
-        forget to update.
+        Every commit that touched the scoring code, the index rules or the
+        methodology page, straight from the repository.
       </p>
       <p className="mt-2 text-sm text-muted-foreground">
         Read the live{" "}
@@ -89,8 +117,14 @@ export default function MethodologyChangelogPage() {
       <ol className="mt-10 space-y-3">
         {entries.length === 0 && (
           <li className="rounded-md border border-dashed border-border bg-card px-4 py-6 text-sm text-muted-foreground">
-            Build server has no git history available. Once deployed
-            from a git checkout this list populates automatically.
+            The commit list isn&apos;t available in this build. See the{" "}
+            <a
+              href="https://github.com/flmwilkinson/AgentTape/commits/main/apps/scoring"
+              className="text-primary hover:underline"
+            >
+              history on GitHub
+            </a>
+            .
           </li>
         )}
         {entries.map((e) => (

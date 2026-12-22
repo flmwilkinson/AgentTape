@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { api } from "@/lib/api-client";
 import { formatCompact, formatScore, relativeTime } from "@/lib/format";
+import { ScoringChangeNote } from "@/components/scoring-change-note";
 import { BackLink } from "@/components/back-link";
 import { HeatmapCell } from "@/components/heatmap-cell";
 import { IndexHistoryChart } from "@/components/index-history-chart";
@@ -155,11 +156,10 @@ export default async function WeeklyRecapPage() {
           This week on AgentTape
         </h1>
         <p className="editorial mt-4 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl">
-          Auto-generated from the past seven days of signal traffic — index
-          pulse, biggest score moves, capability heat, foundation-model
-          leaders, and what just landed on the floor. Recomputed each visit,
-          so it never lags the data.
+          The last seven days, straight from the data: the biggest score
+          moves, which kinds of agent are rising, and what&apos;s new.
         </p>
+        <ScoringChangeNote window="7d" className="mt-4 max-w-2xl" />
       </header>
 
       {/* ---------------------------------------------- KPI strip */}
@@ -314,7 +314,7 @@ export default async function WeeklyRecapPage() {
       {/* ---------------------------------------------- new admissions */}
       <section className="mb-12">
         <h2 className="editorial mb-4 text-2xl font-semibold leading-tight md:text-3xl">
-          New on the floor
+          New this week
         </h2>
         {newAdmissions.length === 0 ? (
           <p className="text-sm text-muted-foreground">

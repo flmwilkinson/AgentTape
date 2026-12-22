@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api-client";
 import { AgentSearchHit } from "@/components/agent-search-hit";
+import { LoadError } from "@/components/load-error";
 import { SearchCombobox } from "@/components/search-combobox";
 
 // URL-as-state: ?q=...&mode=text|vibe&kind=...&value=...
@@ -81,13 +82,25 @@ function SearchPageInner() {
   // include the tag filter so text + facet combine on one request.
   // Without a query string, we hit /agents with a tag filter so the
   // sidebar still drives a result list — same UI, two backends.
-  const { data: searchData, isLoading: searching } = useQuery({
+  const {
+    data: searchData,
+    isLoading: searching,
+    isError: searchFailed,
+    isFetching: searchFetching,
+    refetch: retrySearch,
+  } = useQuery({
     queryKey: ["search", q, mode, kind, value],
     queryFn: () =>
       api.search(q, mode, 30, kind && value ? { kind, value } : null),
     enabled: q.length > 0,
   });
-  const { data: filterData } = useQuery({
+  const {
+    data: filterData,
+    isLoading: filtering,
+    isError: filterFailed,
+    isFetching: filterFetching,
+    refetch: retryFilter,
+  } = useQuery({
     queryKey: ["agents-filter", kind, value],
     queryFn: () =>
       api.listAgents({
@@ -141,11 +154,9 @@ function SearchPageInner() {
             </>
           ) : (
             <>
-              Type starts-of-name first (Gemini → Gemini matches first). Switch
-              to <span className="font-medium">vibe</span> to search by
-              embedding similarity (when configured). Hits include both
-              applications and foundation models — use the Kind tab to
-              narrow.
+              Search by name, or switch to{" "}
+              <span className="font-medium">vibe</span> to describe what you
+              want in your own words.
             </>
           )}
         </p>
@@ -261,7 +272,16 @@ function SearchPageInner() {
           {q && searching && (
             <div className="px-4 py-6 text-sm text-muted-foreground">Searching…</div>
           )}
-          {q && !searching && hits.length === 0 && (
+          {!q && filtering && (
+            <div className="px-4 py-6 text-sm text-muted-foreground">Loading…</div>
+          )}
+          {q && searchFailed && (
+            <LoadError onRetry={() => void retrySearch()} retrying={searchFetching} />
+          )}
+          {!q && filterFailed && (
+            <LoadError onRetry={() => void retryFilter()} retrying={filterFetching} />
+          )}
+          {q && !searching && !searchFailed && hits.length === 0 && (
             <div className="px-4 py-6 text-sm text-muted-foreground">
               No matches.
             </div>
@@ -277,7 +297,7 @@ function SearchPageInner() {
           {!q && filteredFilter.map((a) => (
             <AgentSearchHit key={a.id} agent={a} />
           ))}
-          {!q && !filterData && (
+          {!q && !kind && !value && (
             <div className="px-4 py-6 text-sm text-muted-foreground">
               Type to search, or pick a tag from the left.
             </div>

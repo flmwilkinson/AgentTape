@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { api } from "@/lib/api-client";
+import { ScoringChangeNote } from "@/components/scoring-change-note";
 import { Sparkline } from "@/components/sparkline";
 import { formatScore } from "@/lib/format";
 
@@ -62,6 +63,7 @@ export default async function WeeklyReport({ params }: PageParams) {
           Findings derived from this week's movers, sector verdicts and new
           admissions. Numbers come straight from the indexes.
         </p>
+        <ScoringChangeNote window="7d" className="mt-4 max-w-2xl" />
       </header>
 
       {/* Hero chart */}

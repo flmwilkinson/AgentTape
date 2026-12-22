@@ -113,11 +113,11 @@ export function ArticlesIndex({ articles }: Props) {
           Articles
         </div>
         <h1 className="editorial mt-2 text-4xl font-semibold leading-tight md:text-5xl md:leading-[1.05]">
-          Field notes from the floor.
+          What the data says
         </h1>
         <p className="editorial mt-4 max-w-2xl text-base leading-relaxed text-muted-foreground md:text-lg">
-          A weekly recap that recomputes itself, plus deeper guides and
-          comparisons against the same live data that drives the indexes.
+          Findings, guides and comparisons, written from the same live data as
+          the rankings.
         </p>
       </header>
 
@@ -188,7 +188,7 @@ export function ArticlesIndex({ articles }: Props) {
               <option value="all">All months</option>
               {months.map((m) => (
                 <option key={m} value={m}>
-                  {new Date(m + "-01T00:00:00Z").toLocaleDateString(undefined, {
+                  {new Date(m + "-01T00:00:00Z").toLocaleDateString("en-GB", {
                     year: "numeric",
                     month: "long",
                     timeZone: "UTC",
@@ -278,7 +278,8 @@ function FeaturedCard({ article: a }: { article: ArticleMeta }) {
           {tag.label}
         </span>
         <span className="text-muted-foreground">
-          {new Date(a.published_at).toLocaleDateString(undefined, {
+          {new Date(a.published_at).toLocaleDateString("en-GB", {
+            timeZone: "UTC",
             year: "numeric",
             month: "short",
             day: "numeric",
@@ -318,7 +319,8 @@ function ArticleCard({ article: a }: { article: ArticleMeta }) {
           </span>
         )}
         <span className="text-muted-foreground">
-          {new Date(a.published_at).toLocaleDateString(undefined, {
+          {new Date(a.published_at).toLocaleDateString("en-GB", {
+            timeZone: "UTC",
             year: "numeric",
             month: "short",
             day: "numeric",

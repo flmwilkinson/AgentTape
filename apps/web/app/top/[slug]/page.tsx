@@ -291,7 +291,7 @@ export default async function SectorLandingPage({
         dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
       />
 
-      <BackLink href="/" label="Floor" className="-mb-2" />
+      <BackLink href="/" label="Home" className="-mb-2" />
 
       <header>
         <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">

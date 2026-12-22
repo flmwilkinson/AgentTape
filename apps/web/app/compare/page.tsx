@@ -258,7 +258,9 @@ function ComparePageInner() {
                   quality: a.score?.quality ?? null,
                   momentum: a.score?.momentum ?? null,
                   community: a.score?.community ?? null,
+                  efficiency: a.score?.efficiency ?? null,
                 }}
+                entityKind={a.entity_kind}
                 variant="compact"
               />
               {verdict && (

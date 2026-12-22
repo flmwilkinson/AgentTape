@@ -10,6 +10,8 @@ import { IndexHistoryChart } from "@/components/index-history-chart";
 import { MobileRankList, type MobileRankItem } from "@/components/mobile-rank-list";
 import { MoverChip } from "@/components/mover-chip";
 import { RankArrow } from "@/components/rank-arrow";
+import { ScoringChangeNote } from "@/components/scoring-change-note";
+import { crossesScoringChange } from "@/lib/scoring-change";
 import { WatchToggle } from "@/components/watch-toggle";
 
 // 5-minute ISR. Cached HTML keeps serving when the backend is slow or
@@ -79,7 +81,11 @@ export default async function IndexDetailPage({
 
   const composite = detail.composite_value;
   const first = history[0]?.composite_value ?? null;
-  const delta = composite != null && first != null ? composite - first : null;
+  // A 30-day move that spans a scoring change is the formula, not the market.
+  const delta =
+    composite != null && first != null && !crossesScoringChange("30d")
+      ? composite - first
+      : null;
 
   const jsonLd = {
     "@context": "https://schema.org",
@@ -134,6 +140,7 @@ export default async function IndexDetailPage({
             </div>
             <div className="min-w-0">
               <IndexHistoryChart history={history} />
+              <ScoringChangeNote window="30d" className="mt-2" />
             </div>
           </div>
         </div>

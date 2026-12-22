@@ -53,6 +53,7 @@
     --pillar-quality: 142 65% 48%;
     --pillar-momentum: 358 70% 60%;
     --pillar-community: 215 22% 55%;
+    --pillar-efficiency: 38 85% 48%;
 
     /* Editorial — warm neutral for the magazine-typography surfaces. */
     --editorial: 35 25% 97%;
@@ -99,6 +100,7 @@
     --pillar-quality: 142 60% 55%;
     --pillar-momentum: 358 80% 68%;
     --pillar-community: 215 22% 65%;
+    --pillar-efficiency: 38 90% 60%;
 
     --editorial: 35 12% 12%;
 

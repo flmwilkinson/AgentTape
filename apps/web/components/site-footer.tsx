@@ -19,12 +19,12 @@ interface FooterColumn {
 const PRODUCT: FooterColumn = {
   title: "Product",
   items: [
-    { href: "/", label: "Floor" },
-    { href: "/sectors", label: "Sectors" },
-    { href: "/indexes", label: "Indexes" },
+    { href: "/", label: "Home" },
     { href: "/models", label: "Models" },
+    { href: "/sectors", label: "Sectors" },
     { href: "/trending", label: "Trending" },
     { href: "/new", label: "New" },
+    { href: "/indexes", label: "Indexes" },
     { href: "/compare", label: "Compare" },
   ],
 };

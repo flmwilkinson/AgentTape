@@ -150,8 +150,7 @@ export default async function AboutPage() {
           <p>
             AgentTape is a live, autonomously-populated index of every
             public AI agent. Each agent is its own stock ticker with a
-            transparent 0-100 AgentScore, four pillar scores (Adoption,
-            Quality, Momentum, Community), and a chart of how it has
+            transparent 0-100 AgentScore, the scores that make it up, and a chart of how it has
             moved over time. Click any agent to see why its score is
             what it is. Every input is published.
           </p>
@@ -176,7 +175,7 @@ export default async function AboutPage() {
           <UseCase
             title="Pick the best AI agent for my use case"
             href="/search"
-            body="Filter by capability (code generation, browsing, research, RAG, multi-agent) and see the top stocks ranked by AgentScore. Then drop the top 2-4 onto the comparison page and decide."
+            body="Filter by capability (code generation, browsing, research, RAG, multi-agent) and see them ranked by AgentScore. Then put the top few side by side on the compare page."
           />
           <UseCase
             title="Compare two foundation models"
@@ -191,17 +190,17 @@ export default async function AboutPage() {
           <UseCase
             title="Track newly-released agents and models"
             href="/new"
-            body="The discovery feed surfaces new admissions in real time, the day they're noticed by GitHub, npm, Hugging Face or OpenRouter. Catch the next AutoGPT before everyone else has heard of it."
+            body="The discovery feed surfaces new admissions in real time, the day they're noticed by GitHub, npm, Hugging Face or OpenRouter. See what's new before everyone else has heard of it."
           />
         </div>
       </section>
 
       <section>
         <h2 className="editorial text-3xl font-semibold leading-tight md:text-4xl">
-          Today's top stocks
+          Top of the board today
         </h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          Live snapshot. Refreshes whenever the page is recrawled.
+          Updated every few minutes.
         </p>
         <ul className="mt-4 divide-y divide-border rounded-md border border-border bg-card">
           {top.items.slice(0, 8).map((a, i) => (
@@ -233,34 +232,14 @@ export default async function AboutPage() {
         </h2>
         <div className="prose prose-zinc mt-4 max-w-none editorial space-y-4 text-base leading-relaxed text-foreground/90 md:text-lg">
           <p>
-            A 0-100 headline backed by four pillars. Weights are
-            entity-kind specific — applications and foundation models
-            have different "what makes them good" profiles, so they
-            score on different blends. Both sets sum to 1.0. A pillar
-            with no data counts at 0.75 times the median for that kind,
-            so a measured pillar at the median still beats an unmeasured
-            one, and each score shows how much of it rests on measured
-            pillars.
+            Each score is a weighted average, from 0 to 100, of public
+            measurements. Models are scored mostly on benchmarks, then on use,
+            community, value for money and growth. Agents are scored mostly on
+            installs and community, because few of them are ever benchmarked.
           </p>
-          <ul className="list-disc pl-6">
-            <li>
-              <strong>Applications (0.40 / 0.20 / 0.10 / 0.30):</strong>{" "}
-              adoption + community matter most. Most apps have no
-              benchmarks, so quality stays a tie-breaker; momentum is
-              a small bonus rather than dominant. Real-world install
-              counts and contributor investment win.
-            </li>
-            <li>
-              <strong>Foundation models (0.30 / 0.40 / 0.10 / 0.20):</strong>{" "}
-              benchmarks differentiate. Adoption is read partly through
-              "how widely is this model called from other repos" — the
-              clearest public proxy for production traffic.
-            </li>
-          </ul>
           <p>
-            Manipulation rules (star spike without contributor diversity,
-            HF download surge without matching GitHub activity, coordinated
-            HN posting) exclude implicated signals from that day's score.
+            Suspicious patterns, such as stars jumping tenfold in a day with
+            hardly any contributors, are left out of the score.{" "}
             Read the full{" "}
             <Link
               href="/methodology"

@@ -13,6 +13,7 @@ import {
 } from "recharts";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api-client";
+import { LoadError } from "@/components/load-error";
 
 // Sector composite chart with window picker.
 //
@@ -46,7 +47,7 @@ export function SectorChart({
   initialWindow = "7d",
 }: Props) {
   const [window, setWindow] = useState<Window>(initialWindow);
-  const { data: history, isLoading } = useQuery({
+  const { data: history, isLoading, isError, isFetching, refetch } = useQuery({
     queryKey: ["sector-history", kind, value, window],
     queryFn: () => api.sectorHistory(kind, value, window),
   });
@@ -85,10 +86,13 @@ export function SectorChart({
         <div className="rounded-md border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
           Loading…
         </div>
+      ) : isError ? (
+        <div className="rounded-md border border-dashed border-border bg-card">
+          <LoadError onRetry={() => void refetch()} retrying={isFetching} />
+        </div>
       ) : data.length < 2 ? (
         <div className="rounded-md border border-dashed border-border bg-card p-6 text-center text-xs text-muted-foreground">
-          Not enough history in this window yet — try a wider one, or come
-          back as the 5-minute heartbeat accumulates readings.
+          Not enough history in this window yet. Try a wider one.
         </div>
       ) : (
         <ResponsiveContainer width="100%" height={height}>

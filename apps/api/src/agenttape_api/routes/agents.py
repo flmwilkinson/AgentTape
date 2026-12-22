@@ -81,13 +81,13 @@ async def get_agent_signals(
     window: str = Query("30d", pattern="^(1h|1d|7d|30d|90d|all)$"),
     limit: int = Query(2000, ge=1, le=10_000),
 ) -> list[SignalSeries]:
-    detail = await queries.get_agent_by_slug(session, slug)
-    if detail is None:
+    agent_id = await queries.get_agent_id(session, slug)
+    if agent_id is None:
         raise HTTPException(status_code=404, detail=f"agent {slug!r} not found")
     since = _window_to_since(window)
     series = await queries.signals_for_agent(
         session,
-        agent_id=detail["id"],
+        agent_id=agent_id,
         sources=sources,
         since=since,
         limit=limit,
@@ -103,12 +103,12 @@ async def get_agent_score_history(
     limit: int = Query(2000, ge=1, le=10_000),
 ) -> list[dict[str, Any]]:
     """Score timeseries for one agent. Used by /compare's overlay chart."""
-    detail = await queries.get_agent_by_slug(session, slug)
-    if detail is None:
+    agent_id = await queries.get_agent_id(session, slug)
+    if agent_id is None:
         raise HTTPException(status_code=404, detail=f"agent {slug!r} not found")
     since = _window_to_since(window)
     return await queries.agent_score_history(
-        session, agent_id=detail["id"], since=since, limit=limit
+        session, agent_id=agent_id, since=since, limit=limit
     )
 
 
@@ -117,10 +117,10 @@ async def get_agent_benchmarks(
     session: Annotated[AsyncSession, Depends(get_session)],
     slug: str,
 ) -> list[BenchmarkResultOut]:
-    detail = await queries.get_agent_by_slug(session, slug)
-    if detail is None:
+    agent_id = await queries.get_agent_id(session, slug)
+    if agent_id is None:
         raise HTTPException(status_code=404, detail=f"agent {slug!r} not found")
-    rows = await queries.benchmarks_for_agent(session, detail["id"])
+    rows = await queries.benchmarks_for_agent(session, agent_id)
     return [BenchmarkResultOut(**r) for r in rows]
 
 
@@ -135,12 +135,12 @@ async def get_agent_signals_csv(
     Columns: source, captured_at (ISO8601), value. The agent's signals
     are the same numbers the scoring service consumes — exporting them
     lets readers verify the score for themselves."""
-    detail = await queries.get_agent_by_slug(session, slug)
-    if detail is None:
+    agent_id = await queries.get_agent_id(session, slug)
+    if agent_id is None:
         raise HTTPException(status_code=404, detail=f"agent {slug!r} not found")
     since = _window_to_since(window)
     series = await queries.signals_for_agent(
-        session, agent_id=detail["id"], sources=None, since=since, limit=10_000
+        session, agent_id=agent_id, sources=None, since=since, limit=10_000
     )
 
     buf = io.StringIO()
@@ -166,10 +166,10 @@ async def get_similar_agents(
     slug: str,
     limit: int = Query(10, ge=1, le=50),
 ) -> list[SimilarAgent]:
-    detail = await queries.get_agent_by_slug(session, slug)
-    if detail is None:
+    agent_id = await queries.get_agent_id(session, slug)
+    if agent_id is None:
         raise HTTPException(status_code=404, detail=f"agent {slug!r} not found")
-    rows = await queries.similar_agents(session, agent_id=detail["id"], limit=limit)
+    rows = await queries.similar_agents(session, agent_id=agent_id, limit=limit)
     return [SimilarAgent(**r) for r in rows]
 
 

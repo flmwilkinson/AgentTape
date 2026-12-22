@@ -1025,8 +1025,25 @@ async def test_bluesky_counts_exact_mentions_across_pages():
 
     async with _client(handler) as http:
         n = await _count(http, {}, '"GPT-5"', "2026-01-01T00:00:00Z",
-                         word_boundary_regex(["GPT-5"]))
+                         word_boundary_regex(["GPT-5"]).search)
     assert n == 100
+
+
+def test_bluesky_common_word_names_need_ai_context():
+    from ingestion.sources.bluesky import _common_word_filter
+
+    juice = _common_word_filter(_agent(slug="juice", github_repo="alvinunreal/juice"))
+    assert juice is not None
+    assert not juice("Orange juice for breakfast")
+    assert not juice("My agent said the juicer is broken")
+    assert juice("Juice gives your AI agent a memory")
+    # The name itself is not evidence of context.
+    codex = _common_word_filter(_agent(slug="codex", github_repo="openai/codex"))
+    assert codex is not None
+    assert not codex("An illuminated codex from 1450")
+    assert codex("codex beat claude on this one")
+    # Distinctive names are counted as they are.
+    assert _common_word_filter(_agent(slug="browser-use", github_repo="browser-use/browser-use")) is None
 
 
 # ------------------------------------------------ github repos using model

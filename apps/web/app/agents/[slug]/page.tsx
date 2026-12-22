@@ -121,9 +121,10 @@ export default async function AgentPage({
     throw e;
   }
   const [signals, similar, benchmarks, mainModel] = await Promise.all([
-    api.agentSignals(slug, { window: "30d" }).catch(() => []),
+    // null, not []: a failed call must not be cached as "no signals".
+    api.agentSignals(slug, { window: "30d" }).catch(() => null),
     api.agentSimilar(slug, 6).catch(() => []),
-    api.agentBenchmarks(slug).catch(() => []),
+    api.agentBenchmarks(slug).catch(() => null),
     mainModelOf(agent),
   ]);
 
@@ -157,8 +158,8 @@ export default async function AgentPage({
 
       <div className="container pt-4">
         <BackLink
-          href={agent.entity_kind === "foundation_model" ? "/models" : "/"}
-          label={agent.entity_kind === "foundation_model" ? "Models" : "Floor"}
+          href={agent.entity_kind === "foundation_model" ? "/models" : "/sectors"}
+          label={agent.entity_kind === "foundation_model" ? "Models" : "Sectors"}
         />
       </div>
 
@@ -222,7 +223,7 @@ export default async function AgentPage({
             values. Replaces the previous trio of "How computed",
             "Breakdown chart" and "What moved" panels — same data,
             one place. */}
-        <ScoreBreakdownPanel slug={slug} agent={agent} signals={signals} />
+        <ScoreBreakdownPanel slug={slug} agent={agent} signals={signals} initialBenchmarks={benchmarks} />
 
         {/* Foundation-model facts (only renders for FMs). The panel
             surfaces the OpenRouter metadata that's *not* used for
@@ -233,7 +234,7 @@ export default async function AgentPage({
         )}
 
         {/* Benchmarks */}
-        {benchmarks.length > 0 && (
+        {benchmarks && benchmarks.length > 0 && (
           <section>
             <SectionHead label="Benchmarks" />
             <div className="overflow-hidden rounded-md border border-border bg-card">

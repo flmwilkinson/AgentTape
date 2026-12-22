@@ -1,0 +1,134 @@
+export const meta = {
+  slug: "half-of-new-ai-agents-stop",
+  title: "Half the AI agents we found in October have already stopped",
+  description:
+    "We followed 263 AI agent projects from the day they were found. By 21 December, 54% had gone a month or more without a commit. Stars were the clearest sign of which would last.",
+  published_at: "2026-12-22",
+  kind: "report",
+  keywords: [
+    "abandoned ai agents",
+    "ai agent survival rate",
+    "github ai agents abandoned",
+    "how many ai agents are maintained",
+    "open source ai agents statistics",
+  ],
+};
+
+<Lede>
+Software finds new AI agents on GitHub for AgentTape every hour and adds
+them to the site. It never takes them off again. That leaves a record most
+lists don't have: the projects that failed as well as the ones that made it.
+</Lede>
+
+<Prose>
+
+We took a random sample of the agents found in October 2026 and kept the 263
+that were being worked on that week. By 21 December, **142 of them (54%) had
+gone at least 30 days without a commit**. A third (90) made their last commit
+within a week of being found.
+
+</Prose>
+
+<ShareBars
+  caption="Share of agents still being worked on, by time since we found them"
+  rows={[
+    { label: "1 week", percent: 66 },
+    { label: "2 weeks", percent: 57 },
+    { label: "3 weeks", percent: 54 },
+    { label: "4 weeks", percent: 50 },
+    { label: "5 weeks", percent: 47 },
+  ]}
+  source="263 agents found in October 2026. Kaplan–Meier estimate, which allows for later finds having been watched for less time. An agent has stopped if it went 30 or more days without a commit up to 21 December."
+/>
+
+<Prose>
+
+Most of the loss comes early. About a third stop in the first week. After
+that the line falls slowly.
+
+## Stars were the clearest sign
+
+Agents that already had 1,000 stars when we found them almost never stopped.
+Agents with fewer than 100 usually did.
+
+</Prose>
+
+<ShareBars
+  caption="Share that had stopped by 21 December, by GitHub stars when found"
+  rows={[
+    { label: "Under 100 stars", percent: 62, detail: "127 of 205" },
+    { label: "100 to 999", percent: 37, detail: "14 of 38" },
+    { label: "1,000 or more", percent: 5, detail: "1 of 20" },
+  ]}
+  source="The same 263 agents. The top group is small, so treat 5% as “rarely”, not as a precise rate."
+/>
+
+<Prose>
+
+Stars [can be bought](/articles/github-stars-fake-evaluating-ai-tools), and
+they don't cause a project to survive. People may simply star the projects
+that already look serious. As a quick filter, though, they worked.
+
+## Older agents have fared worse
+
+We also sampled agents found in May and June. We can't chart those week by
+week, because our data collection was down from July until 22 September. We
+can say where they are now: **120 of 183 (66%) have had no commit for at least
+30 days, and 104 (57%) have had none for three months.**
+
+</Prose>
+
+<DataTable
+  caption="Agents with no commit for 30 days or more, 21 December 2026"
+  columns={[
+    { key: "cohort", label: "Found in" },
+    { key: "share", label: "Stopped", align: "right" },
+    { key: "stopped", label: "Count", align: "right" },
+    { key: "range", label: "95% range", align: "right" },
+  ]}
+  rows={[
+    { cohort: "May and June 2026", stopped: "120 of 183", share: "66%", range: "58–72%" },
+    { cohort: "October 2026", stopped: "142 of 263", share: "54%", range: "48–60%" },
+  ]}
+/>
+
+<Prose>
+
+## What this doesn't show
+
+- **Stopped isn't always dead.** Some small tools are finished. Some
+  projects take a break: in the October sample, about one in six month-long
+  silences ended with new commits.
+- **We only see the main branch.** Work on another branch, or in a private
+  copy, looks like silence.
+- **There's no comparison group.** Plenty of GitHub projects of every kind are
+  abandoned. We haven't measured whether AI agents are worse.
+- **It covers what our software finds.** That means public GitHub projects that
+  mention a language model and describe themselves as agents, including a lot
+  of weekend projects. It isn't a survey of commercial products.
+
+## How we counted
+
+We drew 300 of the 718 GitHub agents found in October at random, which came to
+298 different repositories. We left out 11 with no commit data, 11 that were
+already quiet when we found them, and 13 whose readings had frozen, most
+likely because the repository was deleted or made private. Counting those 13
+as still going would put the October figure at 51%.
+
+AgentTape checks how many commits each repository had in the past seven days.
+When that count reaches zero and stays there, the last commit was about a week
+before. The May and June figures come from a random 203 of 1,215, handled the
+same way, except that we can't tell which were already quiet when found.
+
+[Download the data (CSV)](/data/ai-agent-survival-2026-12.csv): every sampled
+repository, when we found it, its stars and its status. If you find a mistake,
+[tell us](https://github.com/flmwilkinson/AgentTape/issues).
+
+## If you're choosing an agent
+
+Check the date of the last commit before you check the feature list. If the
+project is less than a month old and has few stars, wait a few weeks before
+you build on it. The [agent rankings](/sectors) show stars, releases and how
+quickly maintainers answer issues for every project we track.
+
+</Prose>

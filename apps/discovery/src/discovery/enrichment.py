@@ -43,6 +43,7 @@ from threading import Lock
 from typing import Any
 
 from discovery.config import Settings
+from discovery.package_owner import package_belongs_to
 
 log = logging.getLogger(__name__)
 
@@ -536,8 +537,9 @@ async def detect_packages_from_github(repo: str) -> dict[str, str]:
     repos / network blips bail out silently and leave the row's
     package_names empty for the seed file or the next run to fix.
 
-    Best-effort by design: we accept that monorepos / private workspace
-    packages will produce a noisy auto-detect occasionally. The seed
+    A name is kept only if the registry says the package comes from this
+    repo (see package_owner): unpublished names often belong to someone
+    else, whose downloads would be credited to this agent. The seed
     file's manual mapping always wins (the promoter merges, never
     overwrites).
     """
@@ -571,6 +573,10 @@ async def detect_packages_from_github(repo: str) -> dict[str, str]:
                     out["pypi"] = m.group("name")
         except Exception as e:  # noqa: BLE001
             log.debug("pyproject.toml fetch failed for %s: %s", repo, e)
+
+        for ecosystem, name in list(out.items()):
+            if await package_belongs_to(http, ecosystem, name, repo) is not True:
+                del out[ecosystem]
 
     return out
 

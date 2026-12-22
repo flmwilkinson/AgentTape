@@ -78,9 +78,8 @@ CATALOG: list[IndexDef] = [
         name="FM-50",
         methodology_md=(
             "Top 50 foundation models by AgentScore. Sourced from the\n"
-            "openrouter.ai catalogue and scored against the same four\n"
-            "pillars as application agents — Quality dominates here\n"
-            "because benchmarks ARE the product for foundation models.\n"
+            "openrouter.ai catalogue and scored mostly on benchmark\n"
+            "results, then use, community, value for money and growth.\n"
             "Equal-weighted v1. Rebalances Mondays 03:00 UTC."
         ),
         rebalance_frequency="weekly",

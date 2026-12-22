@@ -265,6 +265,47 @@ export function DataTable({
   );
 }
 
+/**
+ * Horizontal bars for shares of a whole, 0-100%, one measure in one
+ * colour. Every bar carries its value and the count behind it as text,
+ * so nothing depends on reading the bar length or hovering.
+ */
+export function ShareBars({
+  caption,
+  rows,
+  source,
+}: {
+  caption: string;
+  rows: { label: string; percent: number; detail?: string }[];
+  source?: string;
+}) {
+  return (
+    <figure className="my-8 rounded-md border border-border bg-card p-4 md:p-6">
+      <figcaption className="text-sm font-semibold text-foreground">{caption}</figcaption>
+      <dl className="mt-5 space-y-4">
+        {rows.map((r) => (
+          <div
+            key={r.label}
+            className="grid grid-cols-[1fr_auto] items-center gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[10rem_1fr_9rem]"
+          >
+            <dt className="text-foreground">{r.label}</dt>
+            <dd className="text-right sm:order-3 sm:text-left">
+              <span className="num font-semibold text-foreground">{r.percent}%</span>
+              {r.detail && (
+                <span className="ml-2 text-xs text-muted-foreground">{r.detail}</span>
+              )}
+            </dd>
+            <dd aria-hidden className="col-span-2 h-3 rounded-r bg-muted sm:order-2 sm:col-span-1">
+              <div className="h-full rounded-r bg-primary" style={{ width: `${r.percent}%` }} />
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {source && <p className="mt-5 text-xs text-muted-foreground">{source}</p>}
+    </figure>
+  );
+}
+
 // ------------------------------------------------- markdown overrides
 
 // Used by mdx-components.tsx for markdown links, fenced code blocks and

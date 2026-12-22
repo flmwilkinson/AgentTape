@@ -8,8 +8,7 @@
 // Server-side timeout is critical: when the backend is unreachable
 // (Hetzner outage, network blip, DNS hiccup), Node's default fetch
 // hangs ~10-30s before failing. That manifests as a 10-second blank
-// page on Vercel before any error UI renders. Capping at 3s means a
-// failed call surfaces in user-visible time.
+// page on Vercel before any error UI renders.
 
 const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001";
@@ -21,14 +20,16 @@ const API_BASE =
 //   produces an empty cached page that gets served for the next
 //   5 minutes — worse than waiting an extra 6 seconds. Vercel's
 //   default function timeout is 10s, so 8s leaves headroom.
-// - **Client interaction** (refetches, react-query, search): the
-//   user wants quick "loading vs broken" feedback. 2s is the
-//   perception threshold for "broken".
+// - **Client interaction** (refetches, react-query, search): the page
+//   is already on screen with a skeleton, so waiting is cheap and
+//   giving up is not. This was 2s, less than many endpoints take
+//   (/movers 3-6s, /agents 3-10s in December 2026): both tries were
+//   cut off and the page stayed empty until a refresh got lucky.
 //
 // Detected by `typeof window === 'undefined'` at call time. Server
 // components see undefined, client components see the global.
 const SSR_TIMEOUT_MS = 8000;
-const CLIENT_TIMEOUT_MS = 2000;
+const CLIENT_TIMEOUT_MS = 20_000;
 function defaultTimeout(): number {
   if (typeof window !== "undefined") return CLIENT_TIMEOUT_MS;
   return isBuild() ? BUILD_TIMEOUT_MS : SSR_TIMEOUT_MS;

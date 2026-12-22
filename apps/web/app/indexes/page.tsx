@@ -1,4 +1,5 @@
 import { api } from "@/lib/api-client";
+import { ScoringChangeNote } from "@/components/scoring-change-note";
 import { IndexCard } from "@/components/index-card";
 
 // 5-minute ISR so cached HTML survives backend outages.
@@ -29,12 +30,14 @@ export default async function IndexesPage() {
           Indexes
         </div>
         <h1 className="editorial mt-2 text-3xl font-semibold leading-tight md:text-4xl">
-          Five indexes at launch.
+          The market in {indexes.length || "a few"} numbers.
         </h1>
         <p className="mt-3 max-w-prose text-sm text-muted-foreground md:text-base">
-          Equal-weight v1. Every index has a published methodology and a
-          transparent rebalance log.
+          Each index is the average AgentScore of its members, all weighted
+          equally. Members are re-picked every Monday, and every change is
+          logged.
         </p>
+        <ScoringChangeNote window="30d" className="mt-2 max-w-prose" />
       </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {indexes.map((i) => (

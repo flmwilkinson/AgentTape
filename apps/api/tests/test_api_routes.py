@@ -218,6 +218,22 @@ async def test_agent_signals_time_series(client, seed):
     assert stars["points"][0]["value"] == 1000.0
 
 
+async def test_agent_subroutes_404(client, seed):
+    for sub in ("signals", "score-history", "benchmarks", "signals.csv", "similar"):
+        r = await client.get(f"/agents/no-such-agent/{sub}")
+        assert r.status_code == 404, sub
+
+
+async def test_list_agents_total_respects_filters(client, seed):
+    """total counts the filtered agents, not the page or the whole table."""
+    everything = (await client.get("/agents?limit=1")).json()
+    assert everything["total"] > 1
+    name = everything["items"][0]["slug"]
+    one = (await client.get(f"/agents?q={name}&limit=1")).json()
+    assert one["total"] < everything["total"]
+    assert (await client.get("/agents?entity_kind=foundation_model")).json()["total"] == 0
+
+
 async def test_agent_404(client, seed):
     r = await client.get("/agents/does-not-exist")
     assert r.status_code == 404
@@ -242,6 +258,23 @@ async def test_list_indexes(client, seed):
 async def test_index_detail_404(client, seed):
     r = await client.get("/indexes/nonexistent")
     assert r.status_code == 404
+
+
+async def test_score_history_limit_keeps_the_newest(client, session, seed):
+    from sqlalchemy import text
+
+    aid = await _make_agent(session, "long-listed-agent")
+    for hours_ago, score in ((3, 10.0), (2, 20.0), (1, 30.0)):
+        await session.execute(
+            text(
+                "INSERT INTO scores (id, agent_id, computed_at, agent_score, manipulation_resistance) "
+                "VALUES (gen_random_uuid(), :id, now() - make_interval(hours => :h), :s, 1.0)"
+            ),
+            {"id": aid, "h": hours_ago, "s": score},
+        )
+    await session.commit()
+    r = await client.get("/agents/long-listed-agent/score-history?limit=2")
+    assert [p["agent_score"] for p in r.json()] == [20.0, 30.0]
 
 
 async def test_index_history_handles_empty(client, seed):

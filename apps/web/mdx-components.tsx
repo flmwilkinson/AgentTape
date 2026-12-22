@@ -24,6 +24,7 @@ import {
   Section,
   SectionContent,
   SectionDivider,
+  ShareBars,
   SpecCard,
   StatGrid,
   StepHeader,
@@ -51,6 +52,8 @@ export function useMDXComponents(components: MDXComponents): MDXComponents {
 
     // Markdown links, fenced code blocks and inline `code`.
     a: MdxLink,
+    ul: ({ children }) => <ul className="list-disc space-y-2 pl-6">{children}</ul>,
+    ol: ({ children }) => <ol className="list-decimal space-y-2 pl-6">{children}</ol>,
     pre: MdxPre,
     code: MdxCode,
 
@@ -77,6 +80,7 @@ export function useMDXComponents(components: MDXComponents): MDXComponents {
     Section,
     SectionContent,
     SectionDivider,
+    ShareBars,
     SpecCard,
     StatGrid,
     StepHeader,

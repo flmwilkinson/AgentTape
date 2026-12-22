@@ -1,19 +1,45 @@
 # Next steps for Fran
 
 What's left that only you can do (accounts, decisions), as of
-20 December 2026. The server deploy (section 1) is done; start at section 2.
+22 December 2026. Start at section 1: the server needs one more deploy.
 
 | # | What | Where | Time | Status |
 |---|---|---|---|---|
-| 1 | Deploy the server | Contabo, over SSH | - | **Done 20 Dec.** New scoring is live |
+| 1 | Deploy the server and clean the listings | Contabo, over SSH | 30 min, mostly waiting | **To do.** Fixes wrong rankings and slow loading |
 | 2 | AdSense: wait, then reapply | AdSense dashboard | 5 min, from mid-January | Waiting (rejected 8 Dec) |
 | 3 | Search Console and Bing | Google / Bing webmaster sites | 15 min | To do |
 | 4 | Build traffic and publish | Anywhere | Ongoing | To do |
-| 5 | Decisions for Claude | Reply in a session | 2 min | 2 of 5 done; 3 waiting on you |
+| 5 | Decisions for Claude | Reply in a session | 2 min | 3 of 5 done; 2 waiting on you |
 
 ---
 
-## 1. Deploy the server: done 20 Dec
+## 1. Deploy the server, then clean the listings
+
+**Why it matters:** `juice`, a small repo, is the #2 agent. It was credited
+with 5.6 million weekly downloads of an unrelated npm package called
+"juice", and with every Bluesky post containing the word. Bluesky data
+started on 21 Dec, so the movers list has filled up with other
+ordinary-word names (assay, Maestro, SAGE, Trading). Do this before any
+Hacker News post.
+
+- [ ] Merge the branch, then deploy (commands below).
+- [ ] Preview the clean-up. It writes nothing:
+
+      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.clean_listings
+
+- [ ] Read the list. If a package really does belong to its agent, add it to
+      `apps/discovery/scripts/seed_package_names.json` and the script will
+      leave it alone.
+- [ ] Run it again with `--apply`. It **permanently deletes** the download
+      readings of wrongly matched packages, and takes duplicate listings
+      out of the rankings (their pages keep working).
+- [ ] Check https://agenttape.com about an hour later. `juice` should have
+      dropped.
+
+The same deploy makes agent pages load faster: five API calls no longer
+rank every agent first.
+
+### Previous deploy, 20 Dec
 
 `21f93e8` was deployed to the Contabo server (`5.189.139.144`) on
 20 Dec. Migrations 0014 and 0015 ran, the data fills ran, and the new
@@ -114,6 +140,15 @@ live. Google's wording asks for "a consistent presence on the web" and
 
 This is what Google means by "user interest" and "consistent presence".
 
+- [ ] **Edit and post the abandoned-agents finding.** The draft is
+      `apps/web/content/articles/half-of-new-ai-agents-stop.mdx`, with its
+      data in `apps/web/public/data/`. It goes live when the branch is
+      merged. Rewrite it in your own words first, and open a few of the
+      "stopped" repos in the CSV on GitHub: the figures come from
+      AgentTape's own readings and weren't checked against GitHub.
+      Suggested Hacker News title: **Half the AI agents we found in October
+      have already stopped**. Post the article link as a normal submission
+      (not Show HN), and be around to answer comments for a few hours.
 - [ ] **Publish about one article a week** for the next month or two,
       on AI agents and models, written or properly edited by you.
       Claude can draft from the live data, but don't publish drafts
@@ -146,10 +181,8 @@ Reply "yes" or "no" to any of these in a session and Claude will do it.
       iPhone/iOS jailbreak tools stay indexed.
 - [ ] **Re-index hidden pages that earn search clicks**: needs the list
       from section 3.
-- [ ] **Send the Models, Trending, New and Sectors tables in the page
-      HTML.** Today they're built in the browser, so a crawler that
-      doesn't run JavaScript sees about 60 words. Bigger job; it lowers an
-      AdSense risk.
+- [x] **Send the Models, Trending, New and Sectors tables in the page
+      HTML.** Done 22 Dec.
 - [ ] **Shorter or curated agent pages:** index only the top few hundred
       agents, or add a short "Fran's take" to the top ones for you to
       write.
@@ -161,6 +194,8 @@ Reply "yes" or "no" to any of these in a session and Claude will do it.
 - **Benchmarks:** 119 of 296 current text models had none on 9 Dec. The
   Artificial Analysis feed is saving again since 20 Dec, which should cut
   this a lot.
+- **News and Google Trends for ordinary-word names** (orca, caveman) can
+  still match unrelated results. Bluesky was fixed on 22 Dec; these weren't.
 - **MMLU-Pro leaderboard feed** fetched 0 rows on 20 Dec; its source
   has probably moved.
 - **Social "talk" signals** (Hacker News, Bluesky, GitHub mentions, news)

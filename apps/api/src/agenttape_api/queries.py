@@ -229,15 +229,11 @@ async def list_agents(
     """
     rows = (await session.execute(text(sql), params)).all()
 
+    # Only the filters matter for the count. The score, 24h and rank joins
+    # above are one-row-per-agent LEFT JOINs that can't change it, and
+    # repeating them here doubled the cost of every /agents call.
     total_sql = f"""
         SELECT count(*) FROM agents a
-        LEFT JOIN current_scores cs ON cs.agent_id = a.id
-        LEFT JOIN LATERAL (
-            SELECT s.agent_score AS score_24h_ago FROM scores s
-            WHERE s.agent_id = a.id AND s.computed_at <= now() - interval '24 hours'
-            ORDER BY s.computed_at DESC LIMIT 1
-        ) s24 ON true
-        {RANKS_JOIN}
         {join}
         WHERE {' AND '.join(where)}
     """
@@ -249,6 +245,21 @@ async def list_agents(
 
 
 # -------------------------------------------------------------- agent detail
+
+
+async def get_agent_id(session: AsyncSession, slug: str) -> UUID | None:
+    """The agent's id, or None if there's no such slug.
+
+    For routes that only need the id. ``get_agent_by_slug`` also ranks
+    every agent on the site, which made each /signals, /score-history and
+    /benchmarks call take seconds.
+    """
+    row = (
+        await session.execute(
+            text("SELECT id FROM agents WHERE slug = :slug"), {"slug": slug}
+        )
+    ).first()
+    return None if row is None else cast(UUID, row[0])
 
 
 async def get_agent_by_slug(
@@ -498,11 +509,17 @@ async def agent_score_history(
     rows = await session.execute(
         text(
             """
-            SELECT computed_at, agent_score, adoption, quality, momentum, community, efficiency
-            FROM scores
-            WHERE agent_id = :id AND computed_at >= :since
+            -- Newest :limit rows, then oldest first for the chart (see
+            -- index_history: ASC + LIMIT cut off the latest scores).
+            SELECT * FROM (
+                SELECT computed_at, agent_score, adoption, quality, momentum,
+                       community, efficiency
+                FROM scores
+                WHERE agent_id = :id AND computed_at >= :since
+                ORDER BY computed_at DESC
+                LIMIT :limit
+            ) newest
             ORDER BY computed_at ASC
-            LIMIT :limit
             """
         ),
         {"id": agent_id, "since": since, "limit": limit},

@@ -1,0 +1,502 @@
+cohort_found,repo,found_on,stars_when_first_measured,stars_latest,status_21_dec_2026,approx_days_since_last_commit
+May-June 2026,AfoD3V/llm-agent-api,2026-06-25,0,0,stopped,97
+May-June 2026,2FastLabs/agent-squad,2026-05-11,7769,7819,active,
+May-June 2026,mcp-tool-shop-org/claude-synergy.git,2026-05-24,,,no reading,
+May-June 2026,smarttechlabs-projects/go-agent,2026-05-22,4,4,stopped,96
+May-June 2026,smixs/iva,2026-06-24,217,328,active,
+May-June 2026,GoekeLab/awesome-genomic-skills,2026-05-29,102,144,stopped,90
+May-June 2026,su5176/Mklink-AI-Probe,2026-05-30,38,40,stopped,97
+May-June 2026,nlkli/tars,2026-06-09,1,1,stopped,97
+May-June 2026,axocoatl/axocoatl,2026-06-07,70,74,stopped,52
+May-June 2026,costa92/llm-agent-flow,2026-05-21,0,0,stopped,96
+May-June 2026,T-Chartrand/tuningfork,2026-06-15,1,2,stopped,96
+May-June 2026,ozgurcd/gograph,2026-05-13,225,236,active,
+May-June 2026,robotrocketscience/aelfrice,2026-05-02,7,9,active,
+May-June 2026,Shakpro10/Agents,2026-06-15,0,1,stopped,97
+May-June 2026,ToxicPine/offloads,2026-06-16,14,14,stopped,96
+May-June 2026,zhaochen426/LLM-Cyber-Battlefield,2026-05-20,2,2,stopped,96
+May-June 2026,ray-amjad/claude-code-workflow-creator,2026-05-28,88,96,stopped,96
+May-June 2026,MooreThreads/MTClaw,2026-05-18,30,30,stopped,96
+May-June 2026,qelos-io/testai,2026-05-17,96,65,stopped,96
+May-June 2026,Dvbxtreme/ai-sales-agent,2026-06-02,4,6,stopped,96
+May-June 2026,wink-run/local-llm-proxy,2026-05-11,100,111,active,
+May-June 2026,cookieApril/EnvSimBench,2026-05-11,208,208,stopped,73
+May-June 2026,neurosyncapp/neurosync,2026-06-24,29,26,stopped,97
+May-June 2026,saint-viperx/SCR_Bench,2026-06-16,16,17,stopped,97
+May-June 2026,wmmthu/awesome-llm-agent-skills-papers,2026-05-10,3,5,stopped,96
+May-June 2026,amElnagdy/delegate-skills,2026-06-15,2153,2918,quiet 7-29d,7
+May-June 2026,Hugin-Z/agentic-kb-lite,2026-05-18,14,14,quiet 7-29d,19
+May-June 2026,devenjarvis/lathe,2026-06-07,1672,1725,quiet 7-29d,25
+May-June 2026,vinzenzu/pi-auto-reviewer,2026-06-12,7,8,quiet 7-29d,27
+May-June 2026,leiting-eric/DailyBrief,2026-05-24,356,398,stopped,56
+May-June 2026,anomalyco/opencode,2026-05-09,209379,235072,active,
+May-June 2026,nrslib/takt.git,2026-05-02,,,no reading,
+May-June 2026,tmchow/illo-skill,2026-06-17,380,456,stopped,54
+May-June 2026,lahfir/agent-desktop,2026-05-02,1498,29391,active,
+May-June 2026,exploitbench/exploitbench,2026-05-16,408,469,stopped,97
+May-June 2026,anthropics/skills,2026-05-09,177638,210559,quiet 7-29d,12
+May-June 2026,aza-ali/awesome-ai-product-management,2026-05-19,238,193,stopped,96
+May-June 2026,jsingh6/arch-decision,2026-05-30,4,4,stopped,96
+May-June 2026,finewood2008/centaur-loop,2026-05-11,106,56,stopped,96
+May-June 2026,clutch-61/hexstrike_augment,2026-05-29,36,10,stopped,96
+May-June 2026,tastyeffectco/sandboxd,2026-06-07,947,1012,active,
+May-June 2026,mxaiorg/kikubot,2026-06-11,7,7,stopped,97
+May-June 2026,Canner/WrenAI,2026-06-22,17722,18599,active,
+May-June 2026,JSingletonAI/dejavu,2026-05-20,,,no reading,
+May-June 2026,YuanJrShiuan/Harness-MulUser,2026-06-23,4,5,stopped,97
+May-June 2026,StakeBench/SBC,2026-06-12,3,3,quiet 7-29d,7
+May-June 2026,qufei1993/ai-agent-fullstack-roadmap,2026-06-24,19,47,quiet 7-29d,21
+May-June 2026,NabilAziz99/agent-runtime,2026-05-26,67,48,stopped,96
+May-June 2026,liuchen6667/deepseek-auto-evolving-harness,2026-05-27,29,30,stopped,96
+May-June 2026,Snaplii-Inc/agent-to-merchant-payments,2026-05-09,813,806,quiet 7-29d,7
+May-June 2026,tathagat22/plumb-mcp,2026-05-27,83,80,stopped,72
+May-June 2026,Shark-Forest/TRACER,2026-05-30,2,2,stopped,96
+May-June 2026,JHamidun/claude-code-config-pack,2026-05-09,10,14,quiet 7-29d,16
+May-June 2026,scanaislop/aislop,2026-05-29,638,835,active,
+May-June 2026,mdrazak2001/shiftgate,2026-06-01,8,7,stopped,96
+May-June 2026,flux159/mcp-server-kubernetes.git,2026-05-09,,,no reading,
+May-June 2026,wizenheimer/canary,2026-06-08,483,501,stopped,97
+May-June 2026,goSprinto/compliance-skills,2026-05-12,131,136,stopped,96
+May-June 2026,renee-jia/scholar-loop,2026-06-16,470,476,quiet 7-29d,25
+May-June 2026,leosssvip-dot/remotion-ad-video-skill,2026-05-23,108,112,stopped,96
+May-June 2026,MPolymath/check-ips-and-ports-for-LLM-agent_json,2026-05-26,0,0,stopped,96
+May-June 2026,SSNN666/user-insight-bot,2026-06-06,2,2,stopped,96
+May-June 2026,JuneYaooo/lineage-skill,2026-06-07,442,503,stopped,44
+May-June 2026,pfwjrfp5hh-byte/WorkMesh,2026-06-07,95,90,stopped,96
+May-June 2026,foursoils/Privacy-Preserving-RAG,2026-06-24,0,0,stopped,96
+May-June 2026,Bxzfrm/PRISM,2026-06-12,2,2,stopped,96
+May-June 2026,Alfredvc/aharness,2026-06-23,16,16,stopped,96
+May-June 2026,The-Pocket/PocketFlow,2026-05-02,11191,11445,stopped,96
+May-June 2026,0xhackerfren/ProcMon-MCP,2026-05-09,80,95,stopped,96
+May-June 2026,doublecouponday/gherkinsync,2026-06-05,5,5,stopped,52
+May-June 2026,justram/pi-serini,2026-05-16,81,85,stopped,96
+May-June 2026,ollama/ollama,2026-05-02,181486,190967,active,
+May-June 2026,gobing-ai/ts-libs.git,2026-06-04,,,no reading,
+May-June 2026,WenyuChiou/awesome-agentic-ai-zh,2026-05-09,7144,9321,active,
+May-June 2026,hugohe3/ppt-master,2026-05-09,55972,86050,active,
+May-June 2026,KabakaWilliam/known_actions,2026-05-16,5,9,stopped,96
+May-June 2026,tiangolo/library-skills,2026-05-09,796,872,active,
+May-June 2026,ganimjeong/Harness-for-claude,2026-05-20,32,32,stopped,96
+May-June 2026,Siva-Chidambaram12/kalshi-trading-bot,2026-05-16,,,no reading,
+May-June 2026,ArtKeyAi/bhived-mcp,2026-05-17,35,37,stopped,38
+May-June 2026,OpenBMB/MiniCPM,2026-05-19,11217,12198,quiet 7-29d,7
+May-June 2026,algiras/ak-coder.git,2026-06-14,,,no reading,
+May-June 2026,oleksiijko/pmb,2026-06-22,280,300,stopped,34
+May-June 2026,Tejas-TA/predikit,2026-05-30,395,988,quiet 7-29d,21
+May-June 2026,HuTa0kj/skill-scanner-agent,2026-05-16,72,52,quiet 7-29d,10
+May-June 2026,uw-syfi/vibe-serve,2026-05-09,98,152,quiet 7-29d,11
+May-June 2026,jrecyclebin/jabsco,2026-06-02,2,2,stopped,96
+May-June 2026,caudena/beam_weaver,2026-06-12,55,65,quiet 7-29d,12
+May-June 2026,WhitenWhiten/CodeTeam,2026-06-23,3,6,quiet 7-29d,25
+May-June 2026,leaningtech/browsercode,2026-05-11,131,188,active,
+May-June 2026,rulyone/Simple-ReAct-Agent,2026-05-21,117,119,stopped,96
+May-June 2026,ShaneLiu04/Step-RL,2026-05-24,33,35,quiet 7-29d,21
+May-June 2026,Pillarpaheat/StayAwake-195,2026-06-04,,,no reading,
+May-June 2026,msitarzewski/agency-agents,2026-06-02,154167,177174,quiet 7-29d,7
+May-June 2026,DatTheMaster/ecomolt,2026-05-26,,,no reading,
+May-June 2026,paean-ai/deeptide,2026-05-11,1102,1112,stopped,97
+May-June 2026,Pinperepette/agd-memory,2026-05-12,26,25,stopped,96
+May-June 2026,innovation64/AURA,2026-06-05,1,1,stopped,96
+May-June 2026,prashar32/riskkernel,2026-06-03,20,20,stopped,97
+May-June 2026,simonlin1212/TradingAgents-astock,2026-05-16,3517,4253,active,
+May-June 2026,vidanov/aws-architecture-diagram-skill,2026-05-24,150,191,stopped,78
+May-June 2026,nimbalyst/nimbalyst,2026-05-12,1762,2217,active,
+May-June 2026,ravila4/obsidian-semantic-search,2026-05-09,18,21,stopped,96
+May-June 2026,frabbi0942/local-ollama-claude-desktop-server,2026-05-10,16,17,stopped,96
+May-June 2026,botcircuits-ai/botcircuits-agent,2026-05-31,6,6,stopped,96
+May-June 2026,akitaonrails/ai-memory,2026-05-24,8058,17226,active,
+May-June 2026,strberrymilk/library_agent,2026-06-06,0,0,stopped,96
+May-June 2026,formal-verif-is-cool/verus-spec-gym,2026-05-27,7,10,stopped,96
+May-June 2026,MXY820/barrier-design,2026-06-11,1,2,stopped,96
+May-June 2026,KerryRitter/parley,2026-06-24,6,8,stopped,47
+May-June 2026,endless-sky-team/ai-trading-agent,2026-05-02,,,no reading,
+May-June 2026,genieincodebottle/generative-ai,2026-05-02,2640,2694,active,
+May-June 2026,swaylq/master-skill,2026-05-19,132,247,stopped,97
+May-June 2026,bogdanr/fono,2026-05-26,21,39,quiet 7-29d,14
+May-June 2026,chaitanyagiri/munder-difflin,2026-06-04,7829,10702,active,
+May-June 2026,gabrielvuksani/wotann.git,2026-05-26,,,no reading,
+May-June 2026,fr0ster/llm-agent.git,2026-05-16,,,no reading,
+May-June 2026,costa92/llm-agent-memory-gateway,2026-06-01,0,0,stopped,96
+May-June 2026,GenseeAI/gensee-crate,2026-06-25,125,125,stopped,97
+May-June 2026,Antmanbuilds/ARI,2026-05-27,,,no reading,
+May-June 2026,ziguishian/xhs-visual-director-skill,2026-06-04,1363,1677,stopped,96
+May-June 2026,phuryn/pm-brain,2026-05-23,878,999,stopped,96
+May-June 2026,theajmalrazaq/agentsloopguard.git,2026-05-12,,,no reading,
+May-June 2026,yliust/Tactile,2026-05-13,601,585,stopped,96
+May-June 2026,vitalops/opendesk,2026-05-12,86,97,stopped,60
+May-June 2026,per-simmons/unreal-agent-harness,2026-06-24,195,223,stopped,97
+May-June 2026,coleam00/helpline,2026-05-22,112,114,stopped,96
+May-June 2026,alvinunreal/lazyskills,2026-06-23,251,344,quiet 7-29d,24
+May-June 2026,alibaba/loongsuite-js-plugins.git,2026-06-01,,,no reading,
+May-June 2026,PaperGuru-AI/PaperGuru-Benchmark,2026-05-09,1324,1327,stopped,96
+May-June 2026,Sachin7456/ollama-local-coding-agent,2026-06-22,17,21,stopped,97
+May-June 2026,cobusgreyling/loop-engineering,2026-06-11,11283,11953,active,
+May-June 2026,haidang1810/md2html,2026-05-16,423,424,stopped,96
+May-June 2026,ssreeni1/tracebase,2026-05-28,79,79,stopped,96
+May-June 2026,costa92/llm-agent-otel,2026-05-10,0,0,stopped,96
+May-June 2026,react-native-info/react-native-agent,2026-05-19,7,7,stopped,96
+May-June 2026,ljj-cyber/SafeHarbor,2026-05-09,12,17,stopped,96
+May-June 2026,PonyPeter/llm-agent-harness,2026-05-16,0,0,stopped,96
+May-June 2026,polaroi8d/puding,2026-06-18,2,2,stopped,97
+May-June 2026,foggpoy/Civil-Court,2026-06-09,2,3,stopped,96
+May-June 2026,Mai-with-u/MaiBot,2026-05-02,6030,7258,active,
+May-June 2026,workos/auth.md,2026-05-25,606,677,quiet 7-29d,20
+May-June 2026,mertdeveci5/gora,2026-06-19,3,3,stopped,97
+May-June 2026,varmabudharaju/agent-pd,2026-06-09,23,24,stopped,96
+May-June 2026,pixiebrix/agent-browser-shield,2026-06-03,35,37,active,
+May-June 2026,lawchat-oss/taiwan-legal-plugin,2026-05-16,44,43,stopped,60
+May-June 2026,langchain-ai/langchain,2026-05-02,146878,151038,active,
+May-June 2026,ObsidianOwl123/AgentLens,2026-06-23,,,no reading,
+May-June 2026,AlexFanw/LegalSearch-R1,2026-05-27,6,7,stopped,96
+May-June 2026,Reliary/quale,2026-05-30,0,0,stopped,96
+May-June 2026,o11ylite/o11ylite,2026-05-10,38,45,active,
+May-June 2026,lightbearco/tupper,2026-06-24,90,80,stopped,97
+May-June 2026,umbertotancorre/youtube-mcp,2026-05-19,32,34,stopped,34
+May-June 2026,pzqpzq/LSF_MDia,2026-05-11,426,448,unreachable,
+May-June 2026,mdowis/anansi,2026-05-16,115,120,stopped,97
+May-June 2026,sure-scale/doc-haus,2026-06-10,75,0,active,
+May-June 2026,zhihumomo/bashagt,2026-06-01,93,93,stopped,96
+May-June 2026,santifer/career-ops,2026-05-02,72433,89892,active,
+May-June 2026,izzzzzi/agent-asearch,2026-06-07,9,10,stopped,96
+May-June 2026,JnanaSrota/mcpgen,2026-06-25,21,21,stopped,97
+May-June 2026,scottpurdy/llmbuffer,2026-06-10,4,4,stopped,96
+May-June 2026,adamallcock/codex-chatgpt-control,2026-06-08,404,404,quiet 7-29d,21
+May-June 2026,xtekky/gpt4free,2026-05-02,66717,67244,active,
+May-June 2026,zhangxd6/Trader,2026-06-03,4,4,stopped,96
+May-June 2026,mgechev/skill-design-for-llm-agents-slides,2026-06-12,6,6,stopped,96
+May-June 2026,whchoi98/claude-code-workshop,2026-05-28,187,191,quiet 7-29d,21
+May-June 2026,zty522/partner,2026-05-23,5,5,active,
+May-June 2026,sharminsrishty/osct,2026-05-22,5,5,stopped,96
+May-June 2026,ATOM00blue/machine-learning-library,2026-05-29,255,265,stopped,96
+May-June 2026,opendilab/LightZero,2026-05-16,1647,1670,quiet 7-29d,7
+May-June 2026,hbddevos/PumpFun-Trainer_V1,2026-06-19,,,no reading,
+May-June 2026,madhvantyagi/SOUL.md,2026-06-03,383,464,stopped,96
+May-June 2026,VoltAgent/awesome-openclaw-skills,2026-05-16,52728,54379,active,
+May-June 2026,stretchvancouver/stretch-ai-yoga,2026-06-03,37,38,stopped,96
+May-June 2026,EnergyDamsel/sisyphus-academica-210,2026-06-04,,,no reading,
+May-June 2026,dyngai/handoffkit,2026-06-17,30,31,stopped,97
+May-June 2026,monkeysee-ai/rotunda,2026-05-13,77,82,stopped,97
+May-June 2026,Narcooo/inkos,2026-05-09,10018,11841,quiet 7-29d,8
+May-June 2026,Novalabs-in/llm-agent-orchestrator,2026-06-01,0,0,stopped,97
+May-June 2026,anujandesale-ai/llm-agent-scalable-app,2026-05-30,0,0,stopped,96
+May-June 2026,pguso/mcp-from-scratch,2026-05-27,32,39,stopped,96
+May-June 2026,vukkt/token-warden,2026-06-16,13,13,stopped,97
+May-June 2026,xemantic/markanywhere,2026-05-16,30,30,active,
+May-June 2026,microsoft/generative-ai-for-beginners,2026-05-02,120300,125787,active,
+May-June 2026,xingyaoww/code-act,2026-05-02,1704,1727,stopped,96
+May-June 2026,iDEA-iSAIL-Lab-UIUC/TimeClaw,2026-06-05,2,6,stopped,96
+May-June 2026,myshell-ai/AIlice,2026-05-02,1418,1424,stopped,96
+May-June 2026,MobiusQuant/OpenMobius-skill,2026-05-22,682,753,stopped,37
+May-June 2026,bartwojtowicz/videopython,2026-06-23,20,20,quiet 7-29d,21
+May-June 2026,1Reminding/Skill_EE,2026-06-09,0,0,stopped,96
+May-June 2026,mughu-id/Notion-AI-to-OpenAI-Compatible,2026-06-22,88,90,stopped,97
+May-June 2026,inflightsec/agent-vault-proxy,2026-06-11,31,37,quiet 7-29d,7
+May-June 2026,loyiv/CoMAP,2026-06-03,19,20,stopped,77
+May-June 2026,secdev02/Incantation,2026-06-25,14,15,stopped,97
+May-June 2026,konoeph/AgentClaimGuard,2026-05-27,52,52,stopped,96
+May-June 2026,WangRongsheng/awesome-LLM-resources,2026-05-02,8976,9217,quiet 7-29d,9
+May-June 2026,affaan-m/agentshield.git,2026-05-12,,,no reading,
+May-June 2026,the-agents-work/taw-computer,2026-05-16,9,14,stopped,96
+May-June 2026,agent-data/job-search,2026-06-18,44,61,stopped,97
+May-June 2026,infiniflow/ragflow,2026-05-02,91171,95764,active,
+May-June 2026,cline/cline,2026-05-09,69063,72280,active,
+May-June 2026,KarelTestSpecial/real-agent-setup,2026-06-20,24,27,active,
+May-June 2026,Tommy-yw/RunbookHermes,2026-05-09,546,517,stopped,96
+October 2026,wangjohn/agent-archive,2026-10-20,4,13,stopped,49
+October 2026,tan-jiaqi/AlgoForge,2026-10-22,0,1,stopped,57
+October 2026,actionow-ai/vvv,2026-10-23,127,594,stopped,51
+October 2026,tomw1808/flash-agents,2026-10-05,0,8,stopped,33
+October 2026,mdpsec/bug-bounty-hunting-prompts,2026-10-04,148,1084,quiet 7-29d,14
+October 2026,Sheltercosmo/Rilldex-RL-Studio,2026-10-18,3,81,stopped,44
+October 2026,kyegomez/awesome-multi-agent-papers,2026-10-27,1703,1739,active,
+October 2026,rociiu/talorys,2026-10-10,88,1505,active,
+October 2026,talhaanwarch/awesome-llmops-platforms,2026-10-13,35,42,active,
+October 2026,xuyj233/AgentPerturb,2026-10-16,0,0,no reading,
+October 2026,Ouan6/HGP-.git,2026-10-08,,,no reading,
+October 2026,Preetham684/Movie-Recommendation-DB,2026-10-12,0,0,quiet 7-29d,24
+October 2026,rwragg/spring-llm-agent,2026-10-13,0,0,stopped,69
+October 2026,moritzkremb/framejam,2026-10-07,19,91,stopped,51
+October 2026,Dicklesworthstone/frankensonos,2026-10-07,55,148,active,
+October 2026,wangzan101/Mika,2026-10-30,271,11936,active,
+October 2026,Avijit07x/cursorcam,2026-10-15,47,107,quiet 7-29d,25
+October 2026,sonlovinbot/banner-studio-local,2026-10-22,3,3,stopped,66
+October 2026,aixwangtw/feedback-desk,2026-10-21,24,41,quiet 7-29d,17
+October 2026,Stellar-Sentinel/sentinel-contracts,2026-10-08,131,127,quiet 7-29d,28
+October 2026,DwanZhang-AI/verifier-suite,2026-10-23,3,6,stopped,60
+October 2026,vectorize-io/hindsight,2026-10-22,52667,75671,active,
+October 2026,yaitio/homeloop,2026-10-04,0,0,stopped,79
+October 2026,DEEP-JLU/EvoTeam,2026-10-30,2,35,stopped,47
+October 2026,feder-cr/invisible_dots,2026-10-22,32210,70,already quiet when found,31
+October 2026,ishraq21/skyborne,2026-10-13,8,24,stopped,39
+October 2026,tester-army/e2e.git,2026-10-12,,,no reading,
+October 2026,morganlinton/BeautifulRust,2026-10-25,250,2383,quiet 7-29d,10
+October 2026,Prophetlab/Investor-Last-Exam,2026-10-30,77,143,stopped,51
+October 2026,openqodex/openqodex,2026-10-08,277,1676,active,
+October 2026,deepseek-ai/dsh-superagent-prototype,2026-10-31,458,25650,stopped,51
+October 2026,Delgermaa-Gankhuyag/llm-agent-2026,2026-10-23,0,0,stopped,59
+October 2026,mupt-ai/self-bench,2026-10-05,28,35,active,
+October 2026,yifei-gpt/markagentx-blog,2026-10-06,0,0,unreachable,
+October 2026,shinokamix/lopper,2026-10-15,6,14,active,
+October 2026,nju-websoft/AgenticDS,2026-10-30,2,2,stopped,53
+October 2026,EDGAhab/Awesome-Context-Compaction,2026-10-08,0,0,stopped,74
+October 2026,rav4nn/agent-chrome,2026-10-02,0,9,stopped,68
+October 2026,bherbruck/solidcraft,2026-10-11,515,22476,active,
+October 2026,longsurf-ai/openchart,2026-10-06,30,495,stopped,41
+October 2026,shuxiachai/academic-commercialization-agent,2026-10-17,581,631,active,
+October 2026,bekhruztbx/ai-creative-team,2026-10-13,6,63,stopped,59
+October 2026,SalesforceAIResearch/egi-bench,2026-10-21,0,3,stopped,63
+October 2026,DEEP-JLU/MemAdapter,2026-10-06,10,33,stopped,76
+October 2026,MG1937/rust_ASC,2026-10-22,80,217,stopped,54
+October 2026,jmanico/grim-prompter,2026-10-29,132,754,active,
+October 2026,ChannelCooperStart/capri-ai,2026-10-27,169,431,unreachable,
+October 2026,huginn/huginn,2026-10-27,50158,50850,quiet 7-29d,8
+October 2026,AIshihzong/awesome-reverse-engineer-anything,2026-10-18,35,1390,active,
+October 2026,makecindy/cindy,2026-10-27,6646,11371,active,
+October 2026,cld-tools/Claude-Desktop-Download,2026-10-27,64,15,stopped,55
+October 2026,aicodeking/pandacode,2026-10-21,183,1687,active,
+October 2026,drylab-bio/DRYLAB-Bench,2026-10-12,1,5,active,
+October 2026,Mintplex-Labs/anything-llm,2026-10-22,67448,69474,active,
+October 2026,BinceQu/RoboHarness,2026-10-09,6,579,active,
+October 2026,ry0narushima/bettersearch,2026-10-20,37,41,stopped,64
+October 2026,FavioVazquez/showtime,2026-10-03,15,361,stopped,65
+October 2026,Shashankss1205/OpenDots,2026-10-07,24,42,stopped,67
+October 2026,KimDaeYu/datalake-canvas,2026-10-07,0,1,stopped,72
+October 2026,ruvnet/ruflo,2026-10-22,78392,84884,active,
+October 2026,ZhuLinsen/daily_stock_analysis,2026-10-22,66880,78107,active,
+October 2026,NB-Corp/gpt-with-taste,2026-10-14,71,1187,active,
+October 2026,Miaow-Lab/DynaWeave,2026-10-22,0,0,stopped,61
+October 2026,Amio242/mcp-memory-server,2026-10-26,58,58,unreachable,
+October 2026,Dodaios/Dodaios,2026-10-30,303,498,active,
+October 2026,superagent-ai/vibekit,2026-10-17,1863,1872,already quiet when found,72
+October 2026,hsuanshao/AgentMemory,2026-10-20,18,40,stopped,38
+October 2026,sam-mfb/kashkeshet,2026-10-26,0,6,active,
+October 2026,dongnguyenvie/BashCut,2026-10-04,21,80,quiet 7-29d,10
+October 2026,waldiez/slm-callsite-eval,2026-10-08,2,3,stopped,68
+October 2026,duclm1x1/Muse-Chat-MCP,2026-10-01,14,111,stopped,82
+October 2026,LSHCoding/Awesome-Agent-Experience-Transformation,2026-10-13,0,0,stopped,70
+October 2026,Annora998/inboxwall,2026-10-17,0,3,stopped,63
+October 2026,Mayzmei/anime-series-maker,2026-10-27,24,148,stopped,56
+October 2026,altrace-dev-role/rashomon,2026-10-05,13,254,active,
+October 2026,SuJQ0722/CoEvo-RSI,2026-10-21,4,29,stopped,62
+October 2026,aayushacharya/climatekg,2026-10-26,0,3,already quiet when found,38
+October 2026,Giskard-AI/giskard-oss,2026-10-27,5927,6020,active,
+October 2026,FelipePy/llm-agents-docker,2026-10-13,0,1,quiet 7-29d,24
+October 2026,xiaohuiyan/awesome-experience-driven-agents,2026-10-09,0,7,quiet 7-29d,17
+October 2026,Noah19823/AI-Collusion---Sticky-Responses,2026-10-25,0,0,stopped,56
+October 2026,gunkaynar/awesome-lab-agents,2026-10-02,0,8,quiet 7-29d,14
+October 2026,gauge-sh/gauge-cli,2026-10-20,2,164,active,
+October 2026,bojieli/ai-agent-book,2026-10-22,55462,61892,already quiet when found,11
+October 2026,iterative-computer/powermove,2026-10-13,302,662,active,
+October 2026,anishchugh05/mnemolith,2026-10-22,1,6,active,
+October 2026,ReverseEngineerAnything/REA,2026-10-12,62,62,unreachable,
+October 2026,Andreas698/glm-5.3-uncensored,2026-10-27,124,36,stopped,56
+October 2026,elstongun/leviathan,2026-10-05,247,889,stopped,53
+October 2026,Alibaba-NLP/qqr,2026-10-12,317,333,active,
+October 2026,NousResearch/hermes-labs-plugins,2026-10-27,131,203,active,
+October 2026,ziko-asm/prompt-injection-detector,2026-10-18,0,0,stopped,43
+October 2026,JohnnyVizz/claude-kit,2026-10-09,87,490,stopped,70
+October 2026,cheaper-inference/OmniRoute,2026-10-27,81719,95483,active,
+October 2026,NinelXram/3d-claude-hub-remote,2026-10-27,15,18,stopped,57
+October 2026,ziyanliux/MMPO,2026-10-13,1,1,stopped,69
+October 2026,jdbrewer/ccfleet,2026-10-29,1,1,already quiet when found,43
+October 2026,emanuele-em/kanzo,2026-10-27,59,1514,active,
+October 2026,zhaojacob/demo-trader,2026-10-13,0,0,stopped,68
+October 2026,agentblazo/blazo,2026-10-02,25,78,stopped,78
+October 2026,adityaagarw/Pantheon,2026-10-06,30,56,active,
+October 2026,new-experement/blender-asset-studio,2026-10-22,39,55,stopped,61
+October 2026,iha2/superlite,2026-10-23,216,324,active,
+October 2026,bgchun-fs/multi-agent-kernel-gen-loop,2026-10-30,0,4,stopped,54
+October 2026,tester-army/e2e,2026-10-12,9425,15270,active,
+October 2026,motalim-ai/motion-starter-kit,2026-10-15,15,79,stopped,65
+October 2026,gtanczyk/genaicode,2026-10-24,47,66,active,
+October 2026,sendtoshailesh/Agentic-SDLC-app2,2026-10-23,2,2,stopped,65
+October 2026,bitooz/filo-desktop,2026-10-20,3,5,stopped,51
+October 2026,TianqiLiu1/PACE-Bench,2026-10-20,1,25,stopped,61
+October 2026,agustind/dbjoy,2026-10-12,4,16,quiet 7-29d,12
+October 2026,longsurf-ai/endo,2026-10-15,1,104,stopped,56
+October 2026,doomsday-network/web3-agent-skills,2026-10-25,12,13,unreachable,
+October 2026,yudhanjaya/Zest,2026-10-27,11,32,active,
+October 2026,heqiangdiao-wq/AI-Cross-Border-Ecommerce-Agent-Toolkit,2026-10-15,16,1661,stopped,64
+October 2026,dominikmartn/harp,2026-10-21,307,731,stopped,41
+October 2026,amorey/agent-zero,2026-10-20,2,4,stopped,61
+October 2026,mini-yifan/dsh-orb-cordis,2026-10-04,114,374,active,
+October 2026,weezerhunter/Supper-Board,2026-10-07,43,56,stopped,76
+October 2026,jnsong0904/llm-agent-handbooks-trae,2026-10-16,0,0,stopped,61
+October 2026,goyohan0611-png/graph-mind,2026-10-26,6,17,active,
+October 2026,saadnvd1/agent-os,2026-10-07,5,19,quiet 7-29d,10
+October 2026,FigureSultanLast/roblox-ai-studio-agent,2026-10-31,93,213,unreachable,
+October 2026,agentvfs/vfs-bench,2026-10-22,11,24,active,
+October 2026,dsmurrell/onkey,2026-10-22,3,463,quiet 7-29d,10
+October 2026,vinodramasubbu/hosted-agents-maf-harness-skills-tools,2026-10-23,6,6,stopped,62
+October 2026,doomsday-network/bounty-guard,2026-10-23,7,22,unreachable,
+October 2026,zgsfsec/Full-Chain-Sentinel-System,2026-10-16,97,1358,active,
+October 2026,GeoDevZero/yanbian-webgis,2026-10-25,2,2,stopped,57
+October 2026,lucky-Luor/bilibili-douyin-notes,2026-10-07,5,233,stopped,40
+October 2026,aiwithremy/content-principles,2026-10-14,38,639,stopped,69
+October 2026,doomsday-network/doom-pay,2026-10-25,7,13,unreachable,
+October 2026,luolianst/tsov,2026-10-10,10,29,quiet 7-29d,11
+October 2026,sxba-04/llm-agent-security-lab,2026-10-23,2,2,active,
+October 2026,Szy5/EoG,2026-10-27,1,10,stopped,51
+October 2026,Max-Levitskiy/skills,2026-10-09,0,0,active,
+October 2026,ziuus/goroute,2026-10-22,4,10,active,
+October 2026,jackwener/DSH-Android,2026-10-30,503,1238,active,
+October 2026,RuohLiuq/SRO,2026-10-14,1,3,stopped,54
+October 2026,MikeGT4/agent-tree,2026-10-26,2,34,active,
+October 2026,Xstendyl/wellocate,2026-10-20,1,1,stopped,49
+October 2026,randomm/pi-delegate,2026-10-02,0,2,stopped,41
+October 2026,kballenegger/usermods,2026-10-05,2,8,quiet 7-29d,21
+October 2026,codician-team/diffinery,2026-10-31,73,89,stopped,47
+October 2026,Fortitude-Group/omnis-watchtower,2026-10-14,0,2,stopped,56
+October 2026,Umair/stalemap,2026-10-21,95,101,stopped,61
+October 2026,finnvoor/PiDurableKit,2026-10-08,72,310,stopped,51
+October 2026,Tongyi-MAI/OpenGCUA,2026-10-20,229,646,stopped,56
+October 2026,EL4CTEO/blender-skills,2026-10-18,62,7034,active,
+October 2026,xxPcy/PharmaLLM-Agent,2026-10-28,5,205,stopped,49
+October 2026,hemantsingh443/blackboard-core,2026-10-02,5,5,already quiet when found,87
+October 2026,cromford-ai/cromford,2026-10-14,14,30,active,
+October 2026,Nboxff/bemula-benchmark,2026-10-14,1,8,quiet 7-29d,28
+October 2026,SUNYT772/RE-Workstation,2026-10-31,7,19,quiet 7-29d,20
+October 2026,hevnsnt/CVEngine,2026-10-27,411,877,active,
+October 2026,rogerpanel/socgraph-artifact,2026-10-13,0,0,stopped,69
+October 2026,VILA-Lab/Dive-into-Claude-Code,2026-10-27,2198,2296,quiet 7-29d,14
+October 2026,metask-ai/knowforge-bench,2026-10-12,0,1,stopped,73
+October 2026,ZiChuanLan/agent-purge,2026-10-25,34,2754,active,
+October 2026,shivnathtathe/openbridge,2026-10-29,1,1,stopped,53
+October 2026,jzyKevin/Awesome-LLM4OR,2026-10-31,4,7,stopped,44
+October 2026,Nasiko-Labs/nasiko,2026-10-29,10219,11851,quiet 7-29d,10
+October 2026,transloadit/node-sdk.git,2026-10-06,,,no reading,
+October 2026,Silvertree2010/ApolloOffice,2026-10-19,10,52,stopped,35
+October 2026,sirioberati/YouTube-AI-Video-Editing-System,2026-10-22,24,191,stopped,61
+October 2026,elementalsouls/Claude-AgentHunter,2026-10-21,11,41,stopped,62
+October 2026,irraz/vulnerator-ai,2026-10-20,18,399,quiet 7-29d,19
+October 2026,qybaihe/bla,2026-10-26,5,9078,active,
+October 2026,hflhhb/llm-agent-web-fetch-tool,2026-10-10,0,0,stopped,72
+October 2026,prafulchandekar0813-web/Crossplatai,2026-10-27,0,0,active,
+October 2026,R3n3r0/agent-bridge,2026-10-18,0,2,stopped,64
+October 2026,alvin0/ai-agent-sdk.git,2026-10-20,,,no reading,
+October 2026,lulushang999/SkillFM,2026-10-01,0,5,stopped,33
+October 2026,strands-labs/strands-decider,2026-10-02,86,1387,active,
+October 2026,rbartoli/agent-usage-guard,2026-10-22,13,102,already quiet when found,36
+October 2026,Zwony/RedAgent,2026-10-30,15,15,stopped,51
+October 2026,zhuzhu-dong/NetX,2026-10-30,3,3,stopped,54
+October 2026,josephkamau32/Telivus-AI,2026-10-09,11,11,already quiet when found,21
+October 2026,asit-dhal/LiteSWE,2026-10-27,0,0,stopped,55
+October 2026,leonlee/cc-pair,2026-10-30,2,5,active,
+October 2026,Caho1/open-claude-ui,2026-10-15,579,1842,quiet 7-29d,7
+October 2026,abcampbel/open-bots,2026-10-21,89,60,stopped,62
+October 2026,WenyiWU0111/RSIGame,2026-10-02,57,183,active,
+October 2026,ai-boost/awesome-harness-engineering,2026-10-27,4975,5407,active,
+October 2026,Lanvender4444/TreeEngine,2026-10-11,3,3,stopped,61
+October 2026,siddhi-Vinayak7/Prompt-Injection-Firewall-for-LLM-Agents,2026-10-29,0,0,stopped,47
+October 2026,herdodp/snapgent-connector,2026-10-28,11,405,quiet 7-29d,17
+October 2026,blank-slate-labs/coastmath,2026-10-16,0,0,unreachable,
+October 2026,heydamir/unslop,2026-10-30,326,32648,active,
+October 2026,yc-software/minecraft-agent-harness,2026-10-29,9,251,stopped,53
+October 2026,pzs19/HarnessPro,2026-10-20,1,198,quiet 7-29d,23
+October 2026,chekusu/yobiru,2026-10-12,103,436,quiet 7-29d,11
+October 2026,can1357/oh-my-pi,2026-10-22,36250,41696,active,
+October 2026,adityareddy-dev/deskstudio,2026-10-21,41,47,stopped,31
+October 2026,pandacover/singularity,2026-10-08,0,4,stopped,51
+October 2026,spmtitsolution/OpenBA-Kit,2026-10-21,42,62,unreachable,
+October 2026,marian2js/opengoat,2026-10-17,426,434,already quiet when found,72
+October 2026,Alpha-Park/genpark-agent-adaptive-rate-limiter-token-bucket-skill,2026-10-24,7,0,stopped,58
+October 2026,SumantxD/shrike,2026-10-15,36,37,stopped,56
+October 2026,cokefish/kiba.git,2026-10-10,,,no reading,
+October 2026,7API/glm-5.3-abliterated,2026-10-22,153,73,stopped,59
+October 2026,amazon-science/Vendster,2026-10-30,0,3,quiet 7-29d,13
+October 2026,ziko-asm/llm-agent-injection-bench,2026-10-18,0,0,stopped,43
+October 2026,codewhale-hq/Codewhale,2026-10-22,41107,41301,active,
+October 2026,alextnetto/res,2026-10-20,89,341,stopped,65
+October 2026,anujasid/blender-ai-mcp-addon,2026-10-17,550,976,unreachable,
+October 2026,carbonmeai/danwo,2026-10-23,15,19,stopped,55
+October 2026,mjalalimanesh/skillhub-local,2026-10-06,14,22,stopped,72
+October 2026,sumervaid/reflex-tui,2026-10-14,4,9,quiet 7-29d,25
+October 2026,OpenMOSS/VehicleArena,2026-10-08,8,12,stopped,76
+October 2026,Baimuking/AI-Jailbreak,2026-10-20,46,161,unreachable,
+October 2026,nuedynamics/ha-llm-agent,2026-10-20,0,6,stopped,61
+October 2026,Ray-Tiann/AutoRSE,2026-10-28,2,15,stopped,47
+October 2026,microsoft/ai-agents-for-beginners,2026-10-22,77683,83804,active,
+October 2026,cosylsine/cosylsine.github.io,2026-10-13,0,0,active,
+October 2026,DECRUX9812/hermes-plugin-gameforge,2026-10-21,12,60,stopped,53
+October 2026,Krako-Labs/kora-doctor,2026-10-07,1,5,active,
+October 2026,batrapulkit/squidbrake,2026-10-01,10,21,active,
+October 2026,htgan-ai/BrandEval,2026-10-20,1,1,stopped,62
+October 2026,eliasaronson/lobole,2026-10-24,0,17,quiet 7-29d,11
+October 2026,Leonxlnx/earshot,2026-10-16,58,7613,stopped,31
+October 2026,andyluu98/vn-mcp-blender,2026-10-07,7,13,stopped,75
+October 2026,simonliu-ai-product/open-dashboard,2026-10-07,62,91,quiet 7-29d,29
+October 2026,hadiux0295/claude-code-mistake-guards,2026-10-30,0,0,stopped,36
+October 2026,touri-ai/touri,2026-10-17,48,92,stopped,48
+October 2026,sierra-research/tau2-bench,2026-10-27,2336,2665,active,
+October 2026,udhaykumarbala/cleanyourtv-app,2026-10-25,418,2891,stopped,48
+October 2026,gantoine/muxer,2026-10-25,3,9,active,
+October 2026,xiyuzhai-husky-lang/llm-agent-shared,2026-10-20,0,1,quiet 7-29d,9
+October 2026,abdiraimov-otabek/dashboard-design-skill,2026-10-21,80,1638,quiet 7-29d,12
+October 2026,Melvin-leo/llm_learn,2026-10-14,0,0,stopped,68
+October 2026,fengrui0319/agentic-rag-service,2026-10-06,1,0,stopped,73
+October 2026,missuo/tamio,2026-10-19,69,162,quiet 7-29d,12
+October 2026,Lee-Seung-Tak/easy-agents,2026-10-24,0,0,no reading,
+October 2026,anujasid/mcp-for-blender-pro,2026-10-17,246,976,unreachable,
+October 2026,mutonby/agentring,2026-10-29,51,604,active,
+October 2026,esengine/DeepSeek-Reasonix,2026-10-22,35924,35908,stopped,39
+October 2026,didi/helixharness,2026-10-30,138,482,active,
+October 2026,yuan247/RuleTrek,2026-10-15,0,2,stopped,67
+October 2026,tragent-io/acurl,2026-10-22,2,3,stopped,49
+October 2026,agruai/ai-book-writer,2026-10-10,39,45,already quiet when found,79
+October 2026,dermot-r-cochran/hybrid-agent,2026-10-28,0,0,quiet 7-29d,28
+October 2026,AryanDinakaran/EpochGo,2026-10-12,10,26,quiet 7-29d,28
+October 2026,DenisSergeevitch/ex-ussr-kinship-research,2026-10-25,303,3184,active,
+October 2026,wandermyz/vhotseat,2026-10-19,5,17,stopped,35
+October 2026,depitropov/depitropov-plugins,2026-10-01,0,0,quiet 7-29d,26
+October 2026,ctxrs/figma-server,2026-10-02,1,2,stopped,80
+October 2026,marlandoj/muse-zouroboros,2026-10-31,7,8,active,
+October 2026,dmitry-markin/silta,2026-10-01,0,5,quiet 7-29d,10
+October 2026,QingYunA/answer-me-with-html,2026-10-03,147,7065,active,
+October 2026,hr-jin/MUSE,2026-10-30,1,1,already quiet when found,59
+October 2026,zhouwei713/luobo-ppt,2026-10-10,137,566,stopped,60
+October 2026,pedronastasi/manychat-ai-agent.git,2026-10-13,,,no reading,
+October 2026,harvard-edge/cs249r_book,2026-10-22,29126,30588,active,
+October 2026,lovisdotio/motion2code,2026-10-25,237,384,stopped,62
+October 2026,glincker/awesome-selfhosted-ai,2026-10-31,33,340,active,
+October 2026,stkoecn/im-mcp,2026-10-17,16,123,stopped,62
+October 2026,umutsevdi/imza,2026-10-31,21,30,quiet 7-29d,8
+October 2026,SYang2000/ToA-Steer,2026-10-21,0,1,quiet 7-29d,15
+October 2026,Ahren09/ScienceUtopia,2026-10-03,2,251,stopped,60
+October 2026,aws-devtools-labs/aws-blocks.git,2026-10-13,,,no reading,
+October 2026,pycodebr/heditor,2026-10-15,65,127,active,
+October 2026,1isaqu/llm-agent-evals,2026-10-10,1,2,stopped,62
+October 2026,LabRAI/ARIA,2026-10-16,0,1,stopped,70
+October 2026,Satlani/reconciliation-agent-portfolio,2026-10-13,0,0,stopped,72
+October 2026,gosolu/react,2026-10-10,0,1,active,
+October 2026,DiplomatHearth/roblox-ai-place-diff,2026-10-31,68,72,active,
+October 2026,ZeguangZhang94/evoflow,2026-10-12,2,2,stopped,62
+October 2026,lowenbjer/claude-terse,2026-10-06,0,60,stopped,37
+October 2026,paraldaMeta/mirage-engine,2026-10-27,12,22,stopped,38
+October 2026,ThariqS/ai-newtab,2026-10-09,165,920,stopped,63
+October 2026,sepehr071/awesome-iran-mcp,2026-10-12,26,332,active,
+October 2026,i12bp8/decomp.wtf,2026-10-14,160,560,stopped,67
+October 2026,gopikakandhasamy1234-sys/StockScout-AI---Local-LLM-Stock-Screening1,2026-10-21,0,0,quiet 7-29d,24
+October 2026,nosopirka/agent-under-attack,2026-10-05,0,0,stopped,79
+October 2026,egregore-io/egregore-nexus,2026-10-15,2,1,quiet 7-29d,7
+October 2026,aindeev/agent-chrome-relay,2026-10-11,215,176,stopped,54
+October 2026,LUNASOL9/LUNA,2026-10-26,0,3,stopped,36
+October 2026,nuglifeleoji/Sentry,2026-10-06,56,1292,stopped,30
+October 2026,crsr-tools/Cursor-AI-Download,2026-10-27,67,12,stopped,55
+October 2026,AgentMemoryRepo/agentmemoryrepo,2026-10-06,221,901,stopped,76
+October 2026,DAgogo04/gogo-agent,2026-10-29,57,60,stopped,55
+October 2026,cryer/agent-eval,2026-10-20,12,23,quiet 7-29d,14
+October 2026,zoefix/agent-speed,2026-10-26,69,302,active,
+October 2026,artemnovichkov/xcode-mods,2026-10-07,17,36,stopped,68
+October 2026,onivoro/monorepo.git,2026-10-27,,,no reading,
+October 2026,BreakTheMyth/mom,2026-10-20,0,0,stopped,52
+October 2026,supritbagwale-spec/Weather-Forecast-Agent,2026-10-22,0,0,stopped,60
+October 2026,RayenMlayeh/jevcrawl,2026-10-16,66,89,stopped,56
+October 2026,CyberCTF/vulnerable-llm-agent,2026-10-08,0,0,stopped,49
+October 2026,D2I-ai/VibeTrainingBench,2026-10-20,,,no reading,
+October 2026,Tuskira/ai-agent-gateway,2026-10-01,17,84,quiet 7-29d,19
+October 2026,VectifyAI/PageIndex,2026-10-22,39465,41412,active,
+October 2026,boyuchengz/canvas-mcp,2026-10-26,114,120,quiet 7-29d,17
+October 2026,al-nafisah/fpga-project-analyzer,2026-10-30,20,31,stopped,50
+October 2026,vincenzo-afk/Jolt,2026-10-03,3,9,stopped,81
+October 2026,lindenthomaslin/context-injection-lab,2026-10-17,3,3,stopped,65
+October 2026,thaaaru/agent-harness-builder,2026-10-07,7,9,stopped,79

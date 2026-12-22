@@ -20,10 +20,9 @@ interface Props {
 
 export function AgentBadgeSnippet({ slug }: Props) {
   const [copied, setCopied] = useState<"md" | "html" | null>(null);
-  const origin =
-    typeof window === "undefined"
-      ? process.env.NEXT_PUBLIC_SITE_URL ?? "https://agenttape.com"
-      : window.location.origin;
+  // Always the public address: a README needs it even when copied from a
+  // preview, and the server and browser then render the same text.
+  const origin = "https://agenttape.com";
   const badgeUrl = `${origin}/api/badge/${slug}.svg`;
   const pageUrl = `${origin}/agents/${slug}`;
   const md = `[![AgentTape](${badgeUrl})](${pageUrl})`;

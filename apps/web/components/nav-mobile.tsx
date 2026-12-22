@@ -12,6 +12,7 @@ import {
   Home,
   Layers,
   Menu,
+  Sparkles,
   Star,
   TrendingUp,
   X,
@@ -21,13 +22,9 @@ import { useCompareTray } from "@/lib/compare-tray";
 
 // Mobile-only bottom tab bar.
 //
-// The five tabs are picked to cover the *entry points* a mobile user
-// actually starts from: the Floor, the buyer flow (Sectors), what's
-// moving (Trending), the active compare list (Compare), and a More
-// sheet that opens a slide-up surface containing everything else
-// (Models, Indexes, Search, Watchlist, Articles, Methodology, About,
-// Developers). Without that More sheet, mobile users had no way to
-// reach half the app.
+// Home, the two rankings (Models, then agents by Sector), what's moving
+// (Trending), and a More sheet with everything else. Same order as
+// nav-desktop.tsx.
 
 type Tab = {
   href: string;
@@ -37,9 +34,9 @@ type Tab = {
 };
 
 const TABS: Tab[] = [
-  { href: "/", label: "Floor", icon: Home, match: (p) => p === "/" },
-  { href: "/sectors", label: "Sectors", icon: Hash },
+  { href: "/", label: "Home", icon: Home, match: (p) => p === "/" },
   { href: "/models", label: "Models", icon: Cpu },
+  { href: "/sectors", label: "Sectors", icon: Hash },
   { href: "/trending", label: "Trending", icon: TrendingUp },
 ];
 
@@ -49,10 +46,10 @@ const TABS: Tab[] = [
 // reachable but doesn't crowd the bottom bar — most mobile sessions
 // don't go straight to Compare without first browsing.
 const MORE: { href: string; label: string; icon: typeof Home }[] = [
-  { href: "/compare", label: "Compare", icon: GitCompare },
-  { href: "/indexes", label: "Indexes", icon: Layers },
-  { href: "/new", label: "New", icon: TrendingUp },
   { href: "/search", label: "Search", icon: Compass },
+  { href: "/compare", label: "Compare", icon: GitCompare },
+  { href: "/new", label: "New", icon: Sparkles },
+  { href: "/indexes", label: "Indexes", icon: Layers },
   { href: "/watchlist", label: "Watchlist", icon: Star },
   { href: "/articles", label: "Articles", icon: BookOpen },
   { href: "/methodology", label: "Methodology", icon: BookOpen },
@@ -116,9 +113,7 @@ export function NavMobile() {
       </nav>
 
       {/* More sheet — slides up over the bottom of the screen. Lives
-          on the mobile bar so users can reach Models / Indexes /
-          Search / Watchlist / Articles / Methodology / About /
-          Developers without digging. */}
+          on the mobile bar so every other page is one tap away. */}
       {moreOpen && (
         <>
           <button

@@ -15,7 +15,7 @@ export default function NotFound() {
       </h1>
       <p className="mt-3 max-w-prose mx-auto text-sm text-muted-foreground">
         The agent, index, or article you're looking for either moved or never
-        existed. Try the floor, or search for a name.
+        existed. Try the home page, or search for a name.
       </p>
       <div className="mt-6 flex justify-center gap-3">
         <Link

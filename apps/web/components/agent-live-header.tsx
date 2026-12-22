@@ -83,7 +83,7 @@ export function AgentLiveHeader({ agent }: Props) {
             ) : (
               <WifiOff className="h-3 w-3 text-loss" />
             )}
-            Live
+            {connected ? "Live" : "Offline"}
           </span>
           <span className="ml-auto inline-flex items-center gap-1.5 md:ml-0">
             <CompareTrayToggle slug={agent.slug} showLabel />
@@ -145,7 +145,9 @@ export function AgentLiveHeader({ agent }: Props) {
               quality: score?.quality ?? null,
               momentum: score?.momentum ?? null,
               community: score?.community ?? null,
+              efficiency: score?.efficiency ?? null,
             }}
+            entityKind={agent.entity_kind}
             className="self-end"
           />
         </div>

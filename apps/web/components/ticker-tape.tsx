@@ -32,7 +32,9 @@ interface TapeCellProps {
 function TapeCell({ agent, scores, ariaHidden = false }: TapeCellProps) {
   const live = scores[agent.slug];
   const initialScore = agent.score?.agent_score ?? 0;
-  const delta = live === undefined ? 0 : live - initialScore;
+  // Change over 24 hours, plus anything since the page was rendered.
+  // This used to be only the latter, so every cell read 0.00.
+  const delta = (agent.score?.delta_24h ?? 0) + (live === undefined ? 0 : live - initialScore);
   const sign = delta > 0 ? "up" : delta < 0 ? "down" : "flat";
   return (
     <Link
@@ -41,8 +43,8 @@ function TapeCell({ agent, scores, ariaHidden = false }: TapeCellProps) {
       aria-hidden={ariaHidden ? true : undefined}
       className="flex shrink-0 items-center gap-3 border-r border-border/60 px-4 py-2 hover:bg-subtle"
     >
-      <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-        {agent.slug.slice(0, 18)}
+      <span className="max-w-[14rem] truncate text-xs text-muted-foreground">
+        {agent.name.replace(/^[^:]{1,24}:\s+/, "")}
       </span>
       <span className="num text-sm font-semibold text-foreground">
         {formatScore(live ?? initialScore)}
@@ -91,13 +93,13 @@ export function TickerTape({ initial }: TickerTapeProps) {
       {/* Live/Not-Live indicator is desktop-only. On mobile the icon
           flashed in and out every page navigation as the WebSocket
           re-handshook, which read as broken rather than alive. */}
-      <div className="absolute right-3 top-1.5 z-10 hidden items-center gap-1.5 text-[10px] uppercase tracking-wider text-muted-foreground md:flex">
+      <div className="absolute inset-y-0 right-0 z-10 hidden items-center gap-1.5 border-l border-border bg-card px-3 text-[10px] uppercase tracking-wider text-muted-foreground md:flex">
         {connected ? (
           <Wifi className="h-3 w-3 text-gain" />
         ) : (
           <WifiOff className="h-3 w-3 text-loss" />
         )}
-        Live
+        {connected ? "Live" : "Offline"}
       </div>
       <div className="tape-pause">
         <div

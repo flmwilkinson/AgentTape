@@ -395,6 +395,21 @@ async def _admit(
     # eventually mcp registries for mcp_server). Default is application.
     entity_kind = payload.get("entity_kind") or "application"
 
+    # The same repo reaches us as "repo" from one scout and "owner/repo"
+    # from another. Reuse the slug it is already listed under, so the
+    # insert below conflicts and links to that row.
+    github_repo = _extract_github(payload, source_id, src_enum)
+    if entity_kind == "application" and github_repo and slug in repo_slugs(github_repo):
+        listed = await session.execute(
+            text(
+                "SELECT slug FROM agents WHERE lower(github_repo) = lower(:repo) "
+                "AND entity_kind = 'application' AND slug = ANY(:slugs) "
+                "ORDER BY eligibility_status = 'admitted' DESC LIMIT 1"
+            ),
+            {"repo": github_repo, "slugs": list(repo_slugs(github_repo))},
+        )
+        slug = listed.scalar_one_or_none() or slug
+
     # Insert agent. UNIQUE(slug) guarantees idempotency on retries.
     inserted = await session.execute(
         text(
@@ -421,7 +436,7 @@ async def _admit(
             "desc": enrichment.description,
             "homepage": _extract_homepage(payload),
             "entity_kind": entity_kind,
-            "github": _extract_github(payload, source_id, src_enum),
+            "github": github_repo,
             "hforg": _extract_hf_org(payload, src_enum),
             "hfmodels": _extract_hf_models(payload, src_enum),
             "packages": json.dumps(
@@ -654,6 +669,11 @@ def _extract_arxiv(
         return None
     aid = payload.get("arxiv_id")
     return [aid] if aid else None
+
+
+def repo_slugs(repo: str) -> set[str]:
+    """The slugs a repo gets when it is listed under its own name."""
+    return {_make_slug(repo), _make_slug(repo.split("/")[-1])}
 
 
 def _make_slug(name: str) -> str:
