@@ -22,7 +22,7 @@ started on 21 Dec, so the movers list has filled up with other
 ordinary-word names (assay, Maestro, SAGE, Trading). Do this before any
 Hacker News post.
 
-- [ ] Merge the branch, then deploy (commands below).
+- [ ] Deploy (commands below). The code is on `main`.
 - [ ] Preview the clean-up. It writes nothing:
 
       docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.clean_listings
@@ -140,10 +140,10 @@ live. Google's wording asks for "a consistent presence on the web" and
 
 This is what Google means by "user interest" and "consistent presence".
 
-- [ ] **Edit and post the abandoned-agents finding.** The draft is
+- [ ] **Check and post the abandoned-agents finding.** The article is live from
       `apps/web/content/articles/half-of-new-ai-agents-stop.mdx`, with its
-      data in `apps/web/public/data/`. It goes live when the branch is
-      merged. Rewrite it in your own words first, and open a few of the
+      data in `apps/web/public/data/`. Read it
+      through first and change anything you would say differently. Open a few of the
       "stopped" repos in the CSV on GitHub: the figures come from
       AgentTape's own readings and weren't checked against GitHub.
       Suggested Hacker News title: **Half the AI agents we found in October

@@ -8,7 +8,7 @@ const STORY = {
   href: "/articles/half-of-new-ai-agents-stop",
   stat: "54%",
   title: "Half the AI agents we found in October have already stopped",
-  body: "We followed 263 of them from the day they were found. By 21 December, 142 had gone at least a month without a commit, and a third never got past their first week.",
+  body: "We tracked 263 of them. By 21 December, 142 had gone at least a month without a commit. For 90, the last commit came within a week of us finding them.",
 };
 
 export function DataStory() {
