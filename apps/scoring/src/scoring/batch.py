@@ -8,7 +8,7 @@ the formulas in ``compute`` read them from memory.
 from __future__ import annotations
 
 import json
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -30,6 +30,7 @@ class ScoringBatch:
     kinds: dict[UUID, str] = field(default_factory=dict)
     slugs: dict[UUID, str] = field(default_factory=dict)
     flags: dict[UUID, dict[str, Any] | None] = field(default_factory=dict)
+    closed_source: set[UUID] = field(default_factory=set)
     latest: dict[tuple[UUID, str], float] = field(default_factory=dict)
     week_ago: dict[tuple[UUID, str], float] = field(default_factory=dict)
     previous: dict[UUID, Row[Any]] = field(default_factory=dict)
@@ -38,11 +39,11 @@ class ScoringBatch:
 # One index probe per (agent, source): reads the newest row at or
 # before the cutoff without scanning the table's history.
 _VALUES_SQL = """
-    SELECT a.id AS agent_id, src.name AS source, v.value::float AS value
+    SELECT a.id AS agent_id, src.name AS source, v.value::float AS value, v.captured_at
     FROM unnest(CAST(:ids AS uuid[])) AS a(id)
     CROSS JOIN unnest(CAST(:sources AS text[])) AS src(name)
     CROSS JOIN LATERAL (
-        SELECT s.value FROM signals s
+        SELECT s.value, s.captured_at FROM signals s
         WHERE s.agent_id = a.id
           AND s.source = CAST(src.name AS signal_source)
           AND s.captured_at <= :cutoff
@@ -52,19 +53,27 @@ _VALUES_SQL = """
 
 
 async def load_batch(
-    session: AsyncSession, agent_ids: Sequence[UUID], sources: Iterable[SignalSource]
+    session: AsyncSession,
+    agent_ids: Sequence[UUID],
+    sources: Iterable[SignalSource],
+    max_age_days: Mapping[SignalSource, int] | None = None,
 ) -> ScoringBatch:
+    """``max_age_days``: sources whose latest reading expires, and when."""
     batch = ScoringBatch()
     ids = list(agent_ids)
     if not ids:
         return batch
     names = sorted({s.value for s in sources})
     now = datetime.now(UTC)
+    oldest = {
+        s.value: now - timedelta(days=days) for s, days in (max_age_days or {}).items()
+    }
 
     for row in await session.execute(
         text(
             """
-            SELECT id, slug, entity_kind, manipulation_flags
+            SELECT id, slug, entity_kind, manipulation_flags,
+                   eligibility_reasons->>'closed_source' = 'true' AS closed_source
             FROM agents WHERE id = ANY(CAST(:ids AS uuid[]))
             """
         ),
@@ -73,6 +82,8 @@ async def load_batch(
         batch.slugs[row.id] = row.slug
         batch.kinds[row.id] = row.entity_kind or "application"
         batch.flags[row.id] = row.manipulation_flags or None
+        if row.closed_source:
+            batch.closed_source.add(row.id)
 
     # The current cutoff sits a day ahead so a reading stamped by a
     # slightly fast clock still counts as the latest.
@@ -83,6 +94,9 @@ async def load_batch(
         for row in await session.execute(
             text(_VALUES_SQL), {"ids": ids, "sources": names, "cutoff": cutoff}
         ):
+            if target is batch.latest and row.source in oldest:
+                if row.captured_at < oldest[row.source]:
+                    continue
             target[(row.agent_id, row.source)] = float(row.value)
 
     for row in await session.execute(

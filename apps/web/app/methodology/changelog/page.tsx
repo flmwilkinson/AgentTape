@@ -69,6 +69,27 @@ export default function MethodologyChangelogPage() {
         What changed, and when
       </h1>
       <section className="mt-8 max-w-2xl rounded-md border border-border bg-card p-5 text-sm leading-relaxed text-foreground/90">
+        <h2 className="text-base font-semibold">
+          End of December 2026: closed-source agents and traffic
+        </h2>
+        <ul className="mt-3 list-disc space-y-1.5 pl-5">
+          <li>
+            Closed-source agents such as Devin and GitHub Copilot are now listed.
+            Anything we can&apos;t measure because their code is private counts
+            as typical.
+          </li>
+          <li>
+            Token traffic through OpenRouter now counts towards agent scores as
+            well as model scores. It can raise a score and can&apos;t lower one.
+          </li>
+          <li>
+            Traffic comes from OpenRouter&apos;s published datasets, which cover
+            the 50 busiest models each day. It no longer feeds Momentum, because
+            a model near 50th place would seem to surge or collapse.
+          </li>
+        </ul>
+      </section>
+      <section className="mt-4 max-w-2xl rounded-md border border-border bg-card p-5 text-sm leading-relaxed text-foreground/90">
         <h2 className="text-base font-semibold">20 December 2026: new scoring formula</h2>
         <p className="mt-2 text-muted-foreground">
           Every score was recalculated at about 21:00 UTC, and most rose. The

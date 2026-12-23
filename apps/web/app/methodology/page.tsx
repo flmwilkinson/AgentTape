@@ -55,10 +55,10 @@ const PILLARS: {
     question: "Do people use it?",
     modelWeight: "20%",
     model:
-      "OpenRouter token traffic (40%), GitHub repos that name the model (25%), Hugging Face downloads (15%), mentions in news, Hacker News, Bluesky and GitHub (20%).",
+      "OpenRouter token traffic (40%, counted only when it raises the score), GitHub repos that name the model (25%), Hugging Face downloads (15%), mentions in news, Hacker News, Bluesky and GitHub (20%).",
     agentWeight: "40%",
     agent:
-      "Installs from PyPI, npm, crates.io, Docker or Hugging Face (45%), mentions (25%), GitHub stars (20%), a listing in the MCP registry (10%).",
+      "Installs from PyPI, npm, crates.io, Docker or Hugging Face (45%), mentions (25%), GitHub stars (20%), a listing in the MCP registry (10%). OpenRouter token traffic is added when it raises the score.",
   },
   {
     name: "Community",
@@ -82,7 +82,7 @@ const PILLARS: {
     name: "Momentum",
     question: "Is it growing?",
     modelWeight: "10%",
-    model: "Seven-day change in traffic, downloads and mentions, plus Google Trends.",
+    model: "Seven-day change in downloads and mentions, plus Google Trends.",
     agentWeight: "10%",
     agent:
       "Seven-day change in stars, installs, citations and mentions, plus releases and Google Trends.",
@@ -169,6 +169,20 @@ export default function MethodologyPage() {
           pillar. Counting it as zero would punish anything new; counting it as
           average would reward having no data.
         </p>
+        <p>
+          Closed-source agents are the exception. They have no repository, so
+          there are no stars, contributors or issue times to read, and that
+          says nothing about how good they are. For them, a pillar we
+          can&apos;t measure counts as the full median. If the only signs of
+          use we can see are weak ones, the rest of Adoption is filled in at the
+          median too.
+        </p>
+        <p>
+          OpenRouter publishes traffic only for its busiest models and apps, and
+          many products never send traffic through it. So traffic can raise an
+          Adoption score and can&apos;t lower one. A product with none is scored
+          on everything else.
+        </p>
 
         <H2 id="formulas">The formulas</H2>
         <H3>Counts, such as stars and downloads</H3>
@@ -241,6 +255,10 @@ P* = the cheapest price among models of equal or better Quality (within 2 points
           packaged for install. Enough points and it is listed automatically.
           Archived repos are rejected. Listing means we found it, not that we
           recommend it.
+        </p>
+        <p>
+          Closed-source products such as Devin and GitHub Copilot have no public
+          code to find, so we add those by hand.
         </p>
 
         <H2 id="manipulation">Fake stars and other gaming</H2>

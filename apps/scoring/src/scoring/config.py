@@ -94,6 +94,8 @@ class Settings(BaseSettings):
     # An unmeasured pillar counts at this share of the kind's median for
     # that pillar (0 = counts as zero, the rule before December 2026).
     missing_pillar_factor: float = 0.75
+    # The same, for closed-source agents, whose code can't be read.
+    closed_source_missing_factor: float = 1.0
     # How long recomputes may reuse the pillar medians. 0 = read them
     # fresh each window (one query).
     population_stats_ttl_seconds: int = 0

@@ -18,6 +18,7 @@ import httpx
 
 from ingestion.enums import SignalSource
 from ingestion.sources.base import AgentRow, Ingestor, SignalReading
+from ingestion.sources.name_tokens import search_phrase
 
 log = logging.getLogger(__name__)
 
@@ -99,7 +100,8 @@ class _RedditIngestor(Ingestor):
         sem = asyncio.Semaphore(3)
 
         async def one(a: AgentRow) -> SignalReading | None:
-            term = a.github_repo or a.slug
+            phrase = search_phrase(a)
+            term = f'"{phrase}"' if phrase else a.github_repo or a.slug
             if not term:
                 return None
             async with sem:

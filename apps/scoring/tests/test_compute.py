@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import random
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from scoring.compute import (
@@ -410,3 +411,92 @@ async def test_unbenchmarked_model_cannot_buy_value_with_price(
     assert p.quality is None
     assert p.efficiency == pytest.approx(fill)
     assert p.inputs["efficiency"]["capped_by_quality"]["uncapped"] == 100.0
+
+
+# ------------------------------------------------ traffic and closed source
+
+
+async def test_old_openrouter_reading_lapses(session, settings_with_db):
+    from tests.conftest import add_signal, make_agent  # type: ignore
+
+    aid = await make_agent(session, slug="was-busy")
+    await add_signal(session, aid, "github_stars", 1_000.0)
+    await add_signal(session, aid, "openrouter_app_tokens_30d", 1e12,
+                     captured_at=datetime.now(UTC) - timedelta(days=15))
+    await session.commit()
+    stale = await compute_for_agent(session, aid, await population_stats(session), settings_with_db)
+    assert stale.adoption == pytest.approx(50.0, abs=0.1)
+
+    await add_signal(session, aid, "openrouter_app_tokens_30d", 1e12)
+    await session.commit()
+    fresh = await compute_for_agent(session, aid, await population_stats(session), settings_with_db)
+    assert fresh.adoption is not None and fresh.adoption > 60
+
+
+async def test_closed_source_unmeasured_quality_counts_as_typical(
+    session, settings_with_db, redis_client
+):
+    from sqlalchemy import text
+
+    from tests.conftest import add_benchmark_result, add_signal, make_agent  # type: ignore
+
+    aids = []
+    for i in range(6):
+        aid = await make_agent(session, slug=f"open-{i}")
+        aids.append(aid)
+        await add_signal(session, aid, "github_stars", 1_000.0 * (i + 1))
+        for b in ("bench-a", "bench-b", "bench-c"):
+            await add_benchmark_result(session, aid, b, 40.0 + 10 * i)
+    closed = await make_agent(session, slug="closed")
+    await add_signal(session, closed, "npm_weekly", 2_000_000.0)
+    await session.execute(
+        text("UPDATE agents SET eligibility_reasons = '{\"closed_source\": true}' WHERE id = :i"),
+        {"i": closed},
+    )
+    await session.commit()
+    await recompute_agents(session, [*aids, closed], redis_client, settings_with_db)
+    pop = await population_stats(session)
+    p = await compute_for_agent(session, closed, pop, settings_with_db)
+    assert p.quality is None
+    assert p.inputs["imputed"]["quality"] == pytest.approx(
+        pop.pillar_medians["application"]["quality"]
+    )
+
+
+async def test_bulk_recompute_matches_one_at_a_time(session, settings_with_db, redis_client):
+    """The bulk loader must apply the expiry and closed-source rules too."""
+    from sqlalchemy import text
+
+    from tests.conftest import add_signal, make_agent  # type: ignore
+
+    aids = [await make_agent(session, slug=f"a-{i}") for i in range(5)]
+    for i, aid in enumerate(aids):
+        await add_signal(session, aid, "github_stars", 1_000.0 * (i + 1))
+        await add_signal(session, aid, "bluesky_mentions_7d", 5.0 * i)
+    old = datetime.now(UTC) - timedelta(days=15)
+    await add_signal(session, aids[0], "openrouter_app_tokens_30d", 1e13, captured_at=old)
+    await add_signal(session, aids[1], "openrouter_app_tokens_30d", 1e13)
+    await session.execute(
+        text("UPDATE agents SET eligibility_reasons = '{\"closed_source\": true}' WHERE id = :i"),
+        {"i": aids[2]},
+    )
+    await session.commit()
+    await recompute_agents(session, aids, redis_client, settings_with_db)
+
+    # Same medians for both routes: the ones the next recompute will use.
+    pop = await population_stats(session)
+    await session.execute(text("DELETE FROM events"))
+    await recompute_agents(session, aids, redis_client, settings_with_db)
+    for aid in aids:
+        single = await compute_for_agent(session, aid, pop, settings_with_db)
+        stored = (
+            await session.execute(
+                text(
+                    "SELECT agent_score, adoption FROM scores WHERE agent_id = :a "
+                    "ORDER BY computed_at DESC LIMIT 1"
+                ),
+                {"a": aid},
+            )
+        ).one()
+        assert float(stored.adoption) == pytest.approx(single.adoption, abs=0.02), aid
+        assert float(stored.agent_score) == pytest.approx(single.agent_score, abs=0.02), aid

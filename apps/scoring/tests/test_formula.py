@@ -18,6 +18,8 @@ from scoring.compute import (
     cap_efficiency,
     combine_groups,
     combine_pillars,
+    fill_missing_groups,
+    fill_thin_community,
     frontier_value,
     pillar_weights,
     scaled,
@@ -40,7 +42,8 @@ def test_group_weights_sum_to_one():
         ADOPTION_GROUPS_FOUNDATION_MODEL,
         COMMUNITY_GROUPS_FOUNDATION_MODEL,
     ):
-        assert sum(g.weight for g in groups) == pytest.approx(1.0)
+        # A lift_only group may sit on top; the rest still make up the whole.
+        assert sum(g.weight for g in groups if g.name != "traffic") == pytest.approx(1.0)
 
 
 def test_adoption_sources_are_unchanged_by_grouping():
@@ -49,7 +52,7 @@ def test_adoption_sources_are_unchanged_by_grouping():
         S.CRATES_DOWNLOADS_90D, S.DOCKER_PULLS_30D, S.GITHUB_MENTIONS_7D,
         S.GITHUB_STARS, S.HF_DOWNLOADS_30D, S.MCP_REGISTRY_LISTED,
         S.NEWS_MENTIONS_30D, S.NPM_WEEKLY, S.PRODUCTHUNT_UPVOTES,
-        S.PYPI_MONTHLY, S.STACKOVERFLOW_QUESTIONS_7D,
+        S.PYPI_MONTHLY, S.STACKOVERFLOW_QUESTIONS_7D, S.OPENROUTER_APP_TOKENS_30D,
     }
     assert set(PILLAR_SOURCES_FOUNDATION_MODEL["adoption"]) == {
         S.BLUESKY_MENTIONS_7D, S.GITHUB_MENTIONS_7D, S.GITHUB_REPOS_USING_MODEL,
@@ -366,3 +369,54 @@ def test_unpriced_or_unlisted_models_dont_define_the_frontier():
     assert f.cheapest_at(TOKEN, 90.0, 0.0) == 1.0
     assert f.cheapest_at(TASK, 90.0, 0.0) is None
     assert f.cheapest_at(TOKEN, 95.0, 2.0) is None  # better than all
+
+
+# ------------------------------------------------ traffic and closed source
+
+
+def test_traffic_can_raise_adoption_and_never_lower_it():
+    base = {S.NPM_WEEKLY: 20_000, S.GITHUB_STARS: 3_000}
+    without, _ = combine_groups(_scaled(base), ADOPTION_GROUPS_APPLICATION)
+    low, low_summary = combine_groups(
+        _scaled({**base, S.OPENROUTER_APP_TOKENS_30D: 50}), ADOPTION_GROUPS_APPLICATION
+    )
+    high, _ = combine_groups(
+        _scaled({**base, S.OPENROUTER_APP_TOKENS_30D: 1e12}), ADOPTION_GROUPS_APPLICATION
+    )
+    assert without is not None and high is not None
+    assert low == pytest.approx(without)
+    assert low_summary["traffic"]["status"] == "not_counted"
+    assert high > without
+
+
+def test_model_listed_in_the_traffic_feed_never_scores_below_one_that_is_not():
+    base = {S.GITHUB_REPOS_USING_MODEL: 50_000, S.HN_MENTIONS_7D: 500}
+    without, _ = combine_groups(_scaled(base), ADOPTION_GROUPS_FOUNDATION_MODEL)
+    listed, _ = combine_groups(
+        _scaled({**base, S.OPENROUTER_TOKEN_VOLUME_30D: 1_000}),
+        ADOPTION_GROUPS_FOUNDATION_MODEL,
+    )
+    assert listed == pytest.approx(without)
+
+
+def test_closed_source_adoption_floor():
+    """Two quiet mentions aren't the whole story; big installs are."""
+    quiet = _scaled({S.NEWS_MENTIONS_30D: 0, S.PRODUCTHUNT_UPVOTES: 1})
+    score, groups = combine_groups(quiet, ADOPTION_GROUPS_APPLICATION)
+    assert score is not None and score < 16.0
+    filled = fill_missing_groups(score, 16.0, {"groups": groups})
+    assert filled is not None and score < filled < 16.0
+
+    busy = _scaled({S.NPM_WEEKLY: 2_000_000})
+    score, groups = combine_groups(busy, ADOPTION_GROUPS_APPLICATION)
+    assert fill_missing_groups(score, 16.0, {"groups": groups}) == score
+    assert fill_missing_groups(None, 16.0, {}) is None
+
+
+def test_closed_source_community_shrinks_towards_the_median():
+    one = {"bluesky_mentions_7d": {"raw": 900, "scaled": 100.0},
+           "github_forks": {"status": "no_data"}}
+    assert fill_thin_community(100.0, 18.0, dict(one)) == pytest.approx((100 + 36) / 3)
+    three = {k: {"scaled": 50.0} for k in ("a", "b", "c")}
+    assert fill_thin_community(50.0, 18.0, three) == 50.0
+    assert fill_thin_community(None, 18.0, {}) is None

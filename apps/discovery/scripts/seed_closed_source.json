@@ -1,0 +1,136 @@
+{
+  "_README": "Closed-source products listed by hand, because discovery reads code repositories and never finds them. Every entry was live, with no public source for the product, on 23 December 2026. search_phrase is what name searches look for; use a domain when the name is an ordinary word (kiro.dev, not Kiro). Left out on purpose: Cursor (now Grok Build, whose agent is open source), Bolt and Warp (public source), Junie (being retired).",
+  "products": [
+    {
+      "slug": "devin",
+      "name": "Devin",
+      "homepage_url": "https://devin.ai",
+      "company": "Cognition",
+      "description": "Autonomous software engineer that runs in the cloud or on your machine and opens pull requests.",
+      "search_phrase": "devin.ai",
+      "package_names": {
+        "npm": "devin"
+      },
+      "capability": "code-generation"
+    },
+    {
+      "slug": "devin-desktop",
+      "name": "Devin Desktop",
+      "homepage_url": "https://devin.ai/desktop",
+      "company": "Cognition",
+      "description": "Code editor and command centre for running coding agents locally or in the cloud. Formerly Windsurf.",
+      "search_phrase": "Devin Desktop",
+      "capability": "code-generation"
+    },
+    {
+      "slug": "replit-agent",
+      "name": "Replit Agent",
+      "homepage_url": "https://replit.com/products/agent",
+      "company": "Replit",
+      "description": "Writes, publishes and hosts apps from a plain-language description.",
+      "search_phrase": "Replit Agent",
+      "capability": "code-generation"
+    },
+    {
+      "slug": "lovable",
+      "name": "Lovable",
+      "homepage_url": "https://lovable.dev",
+      "company": "Lovable",
+      "description": "Builds web applications from a plain-language description.",
+      "search_phrase": "lovable.dev",
+      "capability": "code-generation"
+    },
+    {
+      "slug": "v0",
+      "name": "v0",
+      "homepage_url": "https://v0.app",
+      "company": "Vercel",
+      "description": "Agent that builds full-stack web apps and interfaces from a prompt.",
+      "search_phrase": "v0.app",
+      "capability": "code-generation"
+    },
+    {
+      "slug": "manus",
+      "name": "Manus",
+      "homepage_url": "https://manus.im",
+      "company": "Manus AI",
+      "description": "General-purpose agent for building websites, slides, videos and other tasks in the browser.",
+      "search_phrase": "manus.im",
+      "capability": "automation"
+    },
+    {
+      "slug": "github-copilot",
+      "name": "GitHub Copilot",
+      "homepage_url": "https://github.com/features/copilot",
+      "company": "GitHub",
+      "description": "Coding agent in GitHub, code editors and the terminal that writes, reviews and ships code.",
+      "search_phrase": "GitHub Copilot",
+      "package_names": {
+        "npm": "@github/copilot"
+      },
+      "capability": "code-generation"
+    },
+    {
+      "slug": "perplexity-comet",
+      "name": "Perplexity Comet",
+      "homepage_url": "https://perplexity.ai/comet",
+      "company": "Perplexity",
+      "description": "Web browser with a built-in assistant that summarises pages and completes browsing tasks.",
+      "search_phrase": "Perplexity Comet",
+      "capability": "browsing"
+    },
+    {
+      "slug": "google-jules",
+      "name": "Google Jules",
+      "homepage_url": "https://jules.google",
+      "company": "Google",
+      "description": "Coding agent that works on a branch of your GitHub repository in a cloud machine and opens pull requests.",
+      "search_phrase": "jules.google",
+      "package_names": {
+        "npm": "@google/jules"
+      },
+      "capability": "code-generation"
+    },
+    {
+      "slug": "kiro",
+      "name": "Kiro",
+      "homepage_url": "https://kiro.dev",
+      "company": "AWS",
+      "description": "Development environment where agents plan, build and review software, locally or in the cloud.",
+      "search_phrase": "kiro.dev",
+      "capability": "code-generation"
+    },
+    {
+      "slug": "amp",
+      "name": "Amp",
+      "homepage_url": "https://ampcode.com",
+      "description": "Coding agent for the terminal, desktop and web that can run tasks in the cloud.",
+      "search_phrase": "ampcode.com",
+      "package_names": {
+        "npm": "@ampcode/cli"
+      },
+      "capability": "code-generation"
+    },
+    {
+      "slug": "factory-droid",
+      "name": "Factory Droid",
+      "homepage_url": "https://factory.com",
+      "company": "Factory",
+      "description": "Coding agent for engineering tasks, used from the terminal, web, Slack, Jira and CI.",
+      "search_phrase": "Factory Droid",
+      "package_names": {
+        "npm": "@factory/cli"
+      },
+      "capability": "code-generation"
+    },
+    {
+      "slug": "google-antigravity",
+      "name": "Google Antigravity",
+      "homepage_url": "https://antigravity.google",
+      "company": "Google",
+      "description": "Development platform for running coding agents, on desktop, mobile and the command line.",
+      "search_phrase": "Google Antigravity",
+      "capability": "code-generation"
+    }
+  ]
+}

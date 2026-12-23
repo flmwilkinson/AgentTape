@@ -1072,21 +1072,86 @@ def test_repos_using_model_query_uses_bare_model_id():
 # ------------------------------------------------------- openrouter usage
 
 
-def test_openrouter_tokens_in_window_plain_and_escaped():
-    from datetime import date
+CATALOGUE = {"data": [
+    {"id": "acme/one", "name": "Acme: One", "canonical_slug": "acme/one-20261101"},
+    {"id": "acme/one:free", "name": "Acme: One (free)", "canonical_slug": "acme/one-20261101"},
+    {"id": "acme/two", "name": "Acme: Two", "canonical_slug": "acme/two-20261201"},
+]}
 
-    from ingestion.sources.openrouter_usage import tokens_in_window
 
-    rows = ('[{"date":"2026-09-24 00:00:00","total_prompt_tokens":100,'
-            '"total_completion_tokens":10,"variant":"standard"},'
-            '{"date":"2026-08-01 00:00:00","total_prompt_tokens":999,'
-            '"total_completion_tokens":1}]')
-    plain = 'junk"top_apps":[{"x":[1]}],"top_apps_chart":' + rows + ',"more":1'
-    escaped = 'self.__next_f.push("' + plain.replace('"', '\\"') + '")'
-    cutoff = date(2026, 9, 1)
-    assert tokens_in_window(plain, cutoff) == 110
-    assert tokens_in_window(escaped, cutoff) == 110
-    assert tokens_in_window("<html>no chart</html>", cutoff) is None
+def _openrouter(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/api/v1/models":
+        return httpx.Response(200, json=CATALOGUE)
+    assert request.headers["Authorization"] == "Bearer k"
+    if request.url.path.endswith("/rankings-daily"):
+        day = lambda d, m, t: {"date": d, "model_permaslug": m, "total_tokens": t}  # noqa: E731
+        return httpx.Response(200, json={"data": [
+            day("2026-12-21", "acme/one-20261101", "9007199254740993"),
+            day("2026-12-22", "acme/one-20261101", "7"),
+            day("2026-12-22", "acme/one-20261101:free", "5"),
+            day("2026-12-22", "other", "999"),
+        ], "meta": {"version": "v1"}})
+    if request.url.params["offset"] != "0":
+        return httpx.Response(200, json={"data": []})
+    app = lambda i, n, t: {"rank": i, "app_id": i, "app_name": n, "total_tokens": t}  # noqa: E731
+    return httpx.Response(200, json={"data": [
+        app(1, "Claude Code", "900"), app(2, "pi", "800"),
+        app(3, "Some New App", "700"), app(4, "PI", "3"),
+    ]})
+
+
+async def test_openrouter_model_traffic_from_the_data_api():
+    from ingestion.sources.openrouter_usage import OpenRouterTokenVolume30dIngestor
+
+    def fm(slug, oid):
+        return _agent(slug=slug, entity_kind="foundation_model", facts={"openrouter_id": oid})
+
+    one, free, two = (fm("a", "acme/one"), fm("b", "acme/one:free"), fm("c", "acme/two"))
+    async with _client(_openrouter) as http:
+        out = await OpenRouterTokenVolume30dIngestor(
+            Settings(openrouter_api_key="k"), http=http
+        ).fetch([one, free, two, _agent()])
+    # acme/two never made the daily top 50: no reading, which is not a zero.
+    assert {r.agent_id: r.value for r in out} == {
+        one.id: float(9007199254740993 + 7), free.id: 5.0,
+    }
+
+
+async def test_openrouter_app_traffic_matches_only_the_checked_names():
+    from ingestion.sources.openrouter_usage import OpenRouterAppTokens30dIngestor
+
+    cc, pi, other = _agent(slug="claude-code"), _agent(slug="pi"), _agent(slug="some-new-app")
+    async with _client(_openrouter) as http:
+        out = await OpenRouterAppTokens30dIngestor(
+            Settings(openrouter_api_key="k"), http=http
+        ).fetch([cc, pi, other])
+    # Two apps call themselves pi; the busier counts, not the sum.
+    assert {r.agent_id: r.value for r in out} == {cc.id: 900.0, pi.id: 800.0}
+
+
+async def test_openrouter_traffic_skips_without_a_key():
+    from ingestion.sources.openrouter_usage import (
+        OpenRouterAppTokens30dIngestor,
+        OpenRouterTokenVolume30dIngestor,
+    )
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("no request without a key")
+
+    async with _client(refuse) as http:
+        for cls in (OpenRouterTokenVolume30dIngestor, OpenRouterAppTokens30dIngestor):
+            ing = cls(Settings(openrouter_api_key=None), http=http)
+            assert await ing.fetch([_agent(entity_kind="foundation_model"), _agent()]) == []
+
+
+def test_openrouter_window_is_the_last_30_complete_days():
+    from datetime import UTC, datetime
+
+    from ingestion.sources.openrouter_usage import window
+
+    assert window(datetime(2026, 12, 23, 1, tzinfo=UTC)) == {
+        "start_date": "2026-11-23", "end_date": "2026-12-22",
+    }
 
 
 def test_openrouter_usage_resolves_id_from_facts_or_catalogue():
@@ -1285,3 +1350,43 @@ def test_openrouter_blend_is_cache_input_output_7_2_1():
     assert _blended_per_million(bad) == pytest.approx(1.4)
     assert _blended_per_million({"prompt": "0", "completion": "0"}) is None
     assert _blended_per_million({"prompt": "-1", "completion": "-1"}) is None
+
+
+# ------------------------------------------- hand-picked search phrases
+
+
+async def test_search_phrase_replaces_a_plain_word_name_everywhere():
+    from ingestion.sources.benchmarks import _identifying_tokens
+    from ingestion.sources.bluesky import _common_word_filter, _query_for
+    from ingestion.sources.github_mentions import _query_term
+    from ingestion.sources.name_tokens import search_tokens
+    from ingestion.sources.producthunt import _slug_for
+    from ingestion.sources.stackoverflow import _tag_for
+
+    kiro = _agent(slug="kiro", name="Kiro", github_repo=None, facts={"search_phrase": "kiro.dev"})
+    assert search_tokens(kiro) == ["kiro.dev"] == _identifying_tokens(kiro)
+    assert _query_for(kiro) == '"kiro.dev"' == _query_term(kiro)
+    match = _common_word_filter(kiro)
+    assert match is not None
+    assert match("try https://kiro.dev/ today") and not match("el trabajo me da kiro")
+    # A page, tag or server called "kiro" may be something else.
+    assert _slug_for(kiro) is None and _tag_for(kiro) is None
+
+    copilot = _agent(slug="github-copilot", github_repo=None,
+                     facts={"search_phrase": "GitHub Copilot"})
+    assert _slug_for(copilot) == "github-copilot" == _tag_for(copilot)
+
+
+async def test_hn_counts_only_the_phrase_for_listed_products():
+    kiro = _agent(slug="kiro", github_repo=None, facts={"search_phrase": "kiro.dev"})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["query"] == '"kiro.dev"'
+        return httpx.Response(200, json={"nbHits": 2, "hits": [
+            {"comment_text": "I moved to kiro.dev last week"},
+            {"comment_text": "kiro dev is not a phrase we want"},
+        ]})
+
+    async with _client(handler) as http:
+        out = await HNMentions7dIngestor(Settings(), http=http).fetch([kiro])
+    assert [r.value for r in out] == [1.0]

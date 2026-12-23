@@ -24,7 +24,11 @@ import httpx
 from ingestion.enums import SignalSource
 from ingestion.sources.base import AgentRow, Ingestor, SignalReading
 from ingestion.sources.hackernews import fm_hn_phrase
-from ingestion.sources.name_tokens import fm_search_tokens, word_boundary_regex
+from ingestion.sources.name_tokens import (
+    fm_search_tokens,
+    search_phrase,
+    word_boundary_regex,
+)
 
 log = logging.getLogger(__name__)
 
@@ -189,6 +193,9 @@ def _query_for(a: AgentRow) -> str | None:
     if a.entity_kind == "foundation_model":
         # Slugs like "openai-gpt-5-2" never appear in posts.
         return fm_hn_phrase(a.name)
+    phrase = search_phrase(a)
+    if phrase:
+        return f'"{phrase}"'
     name = a.github_repo or a.slug
     if not name:
         return None
@@ -213,6 +220,9 @@ def _common_word_filter(a: AgentRow) -> Callable[[str], object] | None:
     it has the name and also reads as being about AI. Names with a digit,
     hyphen or space are distinctive enough to take as they are.
     """
+    phrase = search_phrase(a)
+    if phrase:
+        return word_boundary_regex([phrase]).search
     name = (a.github_repo or a.slug or "").split("/")[-1].strip()
     if not re.fullmatch(r"[A-Za-z]+", name):
         return None

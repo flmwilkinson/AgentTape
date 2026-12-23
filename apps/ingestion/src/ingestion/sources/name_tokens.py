@@ -150,10 +150,22 @@ def fm_search_tokens(a: AgentRow) -> list[str]:
     return out
 
 
+def search_phrase(a: AgentRow) -> str | None:
+    """The hand-picked phrase for a listed product whose name is a plain
+    word: "kiro.dev", not "kiro". Set by discovery's seed_closed_source
+    script. When present, name searches use this and nothing else.
+    """
+    phrase = (a.facts or {}).get("search_phrase")
+    return phrase.strip() or None if isinstance(phrase, str) else None
+
+
 def app_search_tokens(a: AgentRow) -> list[str]:
     """Tokens for an application — much simpler than FMs because the
     slug is already distinctive (no shared provider prefix to strip).
     """
+    phrase = search_phrase(a)
+    if phrase:
+        return [phrase]
     out: list[str] = []
     seen: set[str] = set()
 

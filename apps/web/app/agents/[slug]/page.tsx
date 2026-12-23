@@ -204,6 +204,14 @@ export default async function AgentPage({
               <ExternalLink className="h-4 w-4" /> Homepage
             </a>
           )}
+          {agent.eligibility_reasons?.closed_source === true && (
+            <Link
+              href="/methodology#missing"
+              className="text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground"
+            >
+              Closed source: how we score it
+            </Link>
+          )}
           <a
             href={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001"}/agents/${slug}/signals.csv?window=30d`}
             className="inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground"

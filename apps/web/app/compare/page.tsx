@@ -626,7 +626,6 @@ const PILLAR_SOURCES_FM: Record<string, string[]> = {
     "mastodon_mentions_7d",
     "github_mentions_7d",
     "google_trends_score",
-    "openrouter_token_volume_30d",
   ],
   // COMMUNITY_GROUPS_FOUNDATION_MODEL in apps/scoring compute.py.
   community: ["lmarena_votes", "hf_derivative_models", "hf_likes", "github_contributors"],
@@ -659,6 +658,7 @@ const SIGNAL_LABEL: Record<string, string> = {
   discord_members: "Discord members",
   google_trends_score: "Google Trends",
   openrouter_token_volume_30d: "OpenRouter tokens (30d)",
+  openrouter_app_tokens_30d: "OpenRouter tokens sent (30d)",
   github_first_response_hours_30d: "First-response hours (30d, median)",
   github_repos_using_model: "GitHub repos using this model",
   news_mentions_30d: "Tech-news mentions (30d)",
