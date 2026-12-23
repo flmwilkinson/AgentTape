@@ -208,11 +208,14 @@ export function DataTable({
   columns,
   rows,
   source,
+  compact = false,
 }: {
   caption?: string;
   columns: DataTableColumn[];
   rows: Record<string, ReactNode>[];
   source?: string;
+  // For tables narrow enough to fit a phone without scrolling sideways.
+  compact?: boolean;
 }) {
   return (
     <figure className="my-8 overflow-hidden rounded-md border border-border bg-card">
@@ -222,14 +225,18 @@ export function DataTable({
         </figcaption>
       )}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[520px] text-sm">
+        <table className={cn("w-full text-sm", !compact && "min-w-[520px]")}>
           <thead className="bg-subtle/50 text-left font-mono text-[10px] uppercase tracking-[0.16em] text-muted-foreground">
             <tr className="border-b border-border">
               {columns.map((c) => (
                 <th
                   key={c.key}
                   scope="col"
-                  className={cn("px-4 py-2 font-medium", c.align === "right" && "text-right")}
+                  className={cn(
+                    "px-4 py-2 font-medium",
+                    compact && "max-sm:px-2.5 max-sm:tracking-normal",
+                    c.align === "right" && "text-right",
+                  )}
                 >
                   {c.label}
                 </th>
@@ -244,6 +251,7 @@ export function DataTable({
                     key={c.key}
                     className={cn(
                       "px-4 py-2.5 align-top",
+                      compact && "max-sm:px-2.5",
                       c.align === "right" && "num text-right tabular-nums",
                       j === 0 && "font-medium",
                     )}

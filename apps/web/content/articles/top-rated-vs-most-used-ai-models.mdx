@@ -1,0 +1,180 @@
+export const meta = {
+  slug: "top-rated-vs-most-used-ai-models",
+  title: "The AI models people rate highest are rarely the ones they use most",
+  description:
+    "We compared LMArena ratings, OpenRouter traffic and GitHub mentions for 128 AI models. Among models from the last eight months, a better rating says almost nothing about how much a model gets used.",
+  published_at: "2026-12-23",
+  kind: "report",
+  keywords: [
+    "most popular ai model",
+    "lmarena vs openrouter",
+    "best ai model vs most used",
+    "ai leaderboard accuracy",
+    "openrouter rankings december 2026",
+    "do ai benchmarks predict usage",
+  ],
+};
+
+<Lede>
+There are at least three public ways to count how popular an AI model is. You
+can ask people to compare answers without knowing which model wrote them, as
+LMArena does. You can count how much text developers send through each model.
+Or you can count how many projects on GitHub mention it. We compared all three
+for 128 models, and they mostly disagree.
+</Lede>
+
+<Prose>
+
+The comparison is clearest for newer models. We took the 61 that were listed
+on OpenRouter in the last eight months and looked at every possible pair. The
+model with the higher LMArena rating also had more OpenRouter traffic in 53%
+of pairs. Guessing would get you 50%.
+
+</Prose>
+
+<ShareBars
+  caption="How often two measures pick the same model from a pair"
+  rows={[
+    { label: "Rating and traffic", percent: 53 },
+    { label: "Rating and GitHub", percent: 61 },
+    { label: "Traffic and GitHub", percent: 63 },
+  ]}
+  source="61 models listed on OpenRouter in the eight months to 23 December 2026, 1,830 pairs. 50% is what chance would give."
+/>
+
+<Prose>
+
+As a rank correlation, where 1 is perfect agreement and 0 is none, rating and
+traffic come out at 0.08. With this many models the true figure could be
+anywhere from about −0.17 to 0.31, so there may be a weak link that we can't
+see.
+
+## Where each model lands
+
+GPT-6.3 Astra has the highest rating of any model on LMArena. It's 24th of the
+61 by traffic, though it had only been out for 11 days. Gemini 4 Argon has
+been out for ten weeks. It's third by rating and 30th by traffic. GPT-6 Luna
+goes the other way, at 56th by rating and sixth by traffic.
+
+</Prose>
+
+<DataTable
+  compact
+  caption="Rank among the 61 newer models, by each measure"
+  columns={[
+    { key: "model", label: "Model" },
+    { key: "rating", label: "Rating", align: "right" },
+    { key: "traffic", label: "Traffic", align: "right" },
+    { key: "github", label: "GitHub", align: "right" },
+  ]}
+  rows={[
+    { model: "GPT-6.3 Astra", rating: "1", traffic: "24", github: "28" },
+    { model: "Gemini 4 Carbon", rating: "2", traffic: "26", github: "37" },
+    { model: "Gemini 4 Neon", rating: "4", traffic: "8", github: "27" },
+    { model: "Claude Opus 5.5", rating: "6", traffic: "1", github: "3" },
+    { model: "Claude Opus 5", rating: "8", traffic: "40", github: "1" },
+    { model: "GLM 5.3 Flash", rating: "25", traffic: "2", github: "17" },
+    { model: "GPT-6.2 Sol", rating: "47", traffic: "4", github: "26" },
+    { model: "Claude Haiku 5.5", rating: "53", traffic: "9", github: "8" },
+    { model: "GPT-6 Luna", rating: "56", traffic: "6", github: "11" },
+  ]}
+  source="Selected models. Sources: LMArena text leaderboard, 20 December 2026; OpenRouter tokens over 30 days and GitHub repositories, 23 December 2026."
+/>
+
+<Prose>
+
+Claude Opus 5.5 is the only model in the top ten on all three. Claude Opus 5
+is the most mentioned on GitHub but 40th by traffic. Its replacement came out
+three months ago, and old README files keep the old name.
+
+The most used model of all isn't in the table, because LMArena has no rating
+for it. DeepSeek V4.1 Flash, counting its two dated updates, handled 49% of
+the OpenRouter traffic we measured.
+
+## Why age matters
+
+If you put all 128 models together, rating and traffic look much better
+matched, with a correlation of 0.53. Most of that comes from age. Models from
+2024 score lower than today's and hardly anyone still uses them, so they sit
+at the bottom of both lists and make the lists look alike. Once we allow for
+how long each model has been listed, 0.53 drops to 0.19.
+
+Researchers at Epoch AI [make the same
+point](https://epoch.ai/data-insights/benchmark-correlations) about
+benchmarks. They found that benchmarks agree with one another fairly well,
+with a typical correlation of 0.68 between different subjects, and warned that
+the figure is inflated because a model released several years after another
+will win at almost anything.
+
+## What the research says
+
+Ratings do seem to measure something real. [A study by Aviya Maimon and
+colleagues](https://arxiv.org/abs/2507.20208) found a correlation of about
+0.86 between a model's average benchmark score and its Arena rating, although
+only 13 models appeared in both sets. [Another
+paper](https://arxiv.org/abs/2604.18943) looked at 115 regular Arena voters
+and found that a typical voter's own ranking matched the overall one only
+moderately, at 0.43. The overall rating is an average of people who want
+different things.
+
+Price is the obvious reason for the gap between rating and use. OpenRouter's
+[own report for 2026](https://openrouter.ai/state-of-ai/2026) says only two of
+the ten models that score highest on the Artificial Analysis index took more
+than 1% of its November traffic, though six of the ten had launched that
+month. It also says Claude Opus 5.5 led on money spent, with 14% of the total.
+In our newer group, better rated models do tend to cost more. But when we
+allowed for price, the link between rating and traffic only rose from 0.08 to
+0.14, which is still too small to tell apart from nothing.
+
+That doesn't settle it. [A paper by Yukun Zhang and
+colleagues](https://arxiv.org/abs/2601.12339) modelled 138 weeks of OpenRouter
+data and found that more capable models do win a much larger share once price,
+developer and other features are accounted for. They measured capability with
+benchmarks, where we used votes, and they followed models week by week, where
+we have one month. Their method is stronger than ours on that question.
+
+## Limits
+
+OpenRouter is one marketplace, used mostly by developers. A company that calls
+OpenAI or Google directly doesn't show up in it, so our traffic figures
+probably understate the models from the largest labs. A lot of the traffic
+also comes from automated agents, which send far more text per request than
+people do.
+
+Many models have no LMArena rating. The ones that do handled about 42% of the
+traffic we measured, so this compares rated models and not the whole market.
+
+The GitHub figure counts projects that name a model in their title,
+description or README. That isn't the same as using it. The count never goes
+down, and searching for "gpt-5" also finds projects that mention GPT-5.2.
+
+LMArena rates some models at more than one effort setting. We used the highest
+rating for each. We also looked at several age cut-offs. For models listed in
+the last six months the correlation is 0.08 as well, and for the last year
+it's 0.22.
+
+## Method
+
+We started with the 312 models on AgentTape that have a benchmark score, and
+kept the 128 that also had an LMArena text rating, OpenRouter traffic, a
+GitHub count and a listing date. Age is counted from the day a model appeared
+on OpenRouter. The correlations are Spearman rank correlations, with ranges
+from 2,000 bootstrap resamples. Models from the same company aren't
+independent of each other, so the real uncertainty is a bit wider than the
+ranges suggest.
+
+The [data is here as a CSV](/data/ai-model-rated-vs-used-2026-12.csv), with
+each model's rating, GitHub count, age and traffic rank. The ratings come from
+the [LMArena leaderboard
+dataset](https://huggingface.co/datasets/lmarena-ai/leaderboard-dataset),
+published under CC BY 4.0. If something looks wrong, please [open an
+issue](https://github.com/flmwilkinson/AgentTape/issues).
+
+## If you're choosing a model
+
+Use ratings to make a shortlist, then try three or four models on your own
+work and compare what each one costs you. A cheap model with a lot of traffic
+is worth including even if its rating is ordinary, because plenty of
+developers have already found a use for it.
+
+</Prose>

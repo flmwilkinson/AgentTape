@@ -1,7 +1,7 @@
 # Next steps for Fran
 
 What's left that only you can do (accounts, decisions), as of
-22 December 2026. Start at section 1: the server needs one more deploy.
+23 December 2026. Start at section 1: the server needs one more deploy.
 
 | # | What | Where | Time | Status |
 |---|---|---|---|---|
@@ -9,7 +9,7 @@ What's left that only you can do (accounts, decisions), as of
 | 2 | AdSense: wait, then reapply | AdSense dashboard | 5 min, from mid-January | Waiting (rejected 8 Dec) |
 | 3 | Search Console and Bing | Google / Bing webmaster sites | 15 min | To do |
 | 4 | Build traffic and publish | Anywhere | Ongoing | To do |
-| 5 | Decisions for Claude | Reply in a session | 2 min | 3 of 5 done; 2 waiting on you |
+| 5 | Decisions for Claude | Reply in a session | 2 min | 3 of 8 done; 5 waiting on you |
 
 ---
 
@@ -183,6 +183,18 @@ Reply "yes" or "no" to any of these in a session and Claude will do it.
       from section 3.
 - [x] **Send the Models, Trending, New and Sectors tables in the page
       HTML.** Done 22 Dec.
+- [ ] **Publish the ratings and usage article** once you've read it:
+      `apps/web/content/articles/top-rated-vs-most-used-ai-models.mdx`.
+- [ ] **Add API traffic to agent scores.** Models already use it (40% of
+      Adoption). OpenRouter's Data API also lists traffic per app, such as
+      Claude Code and Codex. It needs a free OpenRouter API key, and should
+      replace the way model traffic is collected now. The signal should
+      only ever raise a score: an app that calls providers directly shows
+      little or no traffic there, and that says nothing about its use.
+- [ ] **List closed-source agents.** Discovery works from public code, so
+      Cursor, Devin, Replit, Lovable and Windsurf aren't listed. This needs
+      a hand-checked list, and a rule that a score with no public data
+      behind it counts as the average instead of 75% of it.
 - [ ] **Shorter or curated agent pages:** index only the top few hundred
       agents, or add a short "Fran's take" to the top ones for you to
       write.
