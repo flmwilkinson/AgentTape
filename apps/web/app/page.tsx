@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api-client";
 import type { AgentSummary, IndexSummary, Mover } from "@/lib/api-client";
-import { formatScore } from "@/lib/format";
+import { descriptionWithoutName, formatScore } from "@/lib/format";
 import {
   CapabilityRail,
   CapabilityRailSkeleton,
@@ -12,10 +12,11 @@ import { DataStory } from "@/components/data-story";
 import { IndexCard } from "@/components/index-card";
 import { MoverChip } from "@/components/mover-chip";
 import { ScoringChangeNote } from "@/components/scoring-change-note";
-import { TickerCard } from "@/components/ticker-card";
 import { TickerTape } from "@/components/ticker-tape";
 import { isModelAlias, variantBaseSlug } from "@/lib/indexable";
+import { INDEX_SUMMARIES } from "@/lib/index-summaries";
 import { CAPABILITIES } from "@/lib/taxonomy";
+import { cn } from "@/lib/utils";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
@@ -27,7 +28,7 @@ export const metadata: Metadata = {
 //   2) what's best right now               (top models, top agents)
 //   3) something you'd tell a colleague    (the data story)
 //   4) what should I use for X             (capability rail)
-//   5) what changed                        (movers, new listings)
+//   5) what changed                        (movers)
 //   6) the wider market                    (indexes)
 //
 // It used to open with an auto-written headline about the day's biggest
@@ -42,7 +43,7 @@ const EMPTY_AGENTS_PAGE = { items: [], total: 0, limit: 30, offset: 0 };
 
 export default async function HomePage() {
   // Fan out; each call may fail on its own without taking the page down.
-  const [modelsPage, agentsPage, indexes, movers24h, recent] = await Promise.all([
+  const [modelsPage, agentsPage, indexes, movers24h] = await Promise.all([
     api
       .listAgents({ sort: "score", limit: 30, entity_kind: "foundation_model" })
       .catch(() => EMPTY_AGENTS_PAGE),
@@ -51,7 +52,6 @@ export default async function HomePage() {
       .catch(() => EMPTY_AGENTS_PAGE),
     api.listIndexes().catch(() => []),
     api.movers("1d", 60).catch(() => []),
-    api.recentDiscoveries(8).catch(() => []),
   ]);
 
   // Either ranking missing makes the page pointless. At runtime,
@@ -76,13 +76,13 @@ export default async function HomePage() {
     <div>
       <TickerTape initial={tape} />
 
-      <div className="container space-y-14 py-8 md:py-12">
+      <div className="container space-y-10 py-6 md:space-y-14 md:py-12">
         <section>
           <h1 className="editorial max-w-3xl text-3xl font-semibold leading-tight md:text-5xl md:leading-[1.05]">
             Which AI models and agents are actually worth using?
           </h1>
           <p className="mt-4 max-w-2xl text-base text-muted-foreground md:text-lg">
-            AgentTape ranks{" "}
+            We rank{" "}
             {agentsPage.total > 0 && modelsPage.total > 0 ? (
               <>
                 <span className="num text-foreground">{agentsPage.total.toLocaleString("en-US")}</span>{" "}
@@ -93,14 +93,13 @@ export default async function HomePage() {
             ) : (
               "AI agents and models"
             )}{" "}
-            on public evidence: benchmarks, real usage, price and whether anyone
-            still maintains them. Software finds them, an open formula scores
-            them, and nobody can pay for a place.{" "}
+            on benchmarks, real use, price and upkeep. Nobody can pay for a
+            place.{" "}
             <Link href="/methodology" className="text-primary hover:underline">
               How scoring works
             </Link>
           </p>
-          <div className="mt-8 grid gap-4 md:grid-cols-2">
+          <div className="mt-6 grid gap-4 md:mt-8 md:grid-cols-2">
             <Leaderboard
               title="Top models"
               items={models.slice(0, 8)}
@@ -115,8 +114,8 @@ export default async function HomePage() {
             />
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
-            Scores run 0 to 100 and update hourly. Models and agents are scored
-            on different things, so compare within a list, not across.
+            Scores run from 0 to 100. Models and agents are scored differently,
+            so don&apos;t compare one list with the other.
           </p>
         </section>
 
@@ -125,7 +124,7 @@ export default async function HomePage() {
         <section>
           <BigHead
             title="What do you need an agent for?"
-            hint="The top three for each job. Open a group to filter by license, how you run it and maturity."
+            hint="The highest-scoring agents for each job."
             trailingHref="/sectors"
             trailingLabel="All sectors →"
           />
@@ -147,26 +146,6 @@ export default async function HomePage() {
           </div>
         </section>
 
-        {recent.length > 0 && (
-          <section>
-            <BigHead
-              title="Just listed"
-              hint="The newest agents and models our software has found."
-              trailingHref="/new"
-              trailingLabel="All new →"
-            />
-            {/* overflow-x-clip keeps the scroll inside the section, so it
-                can't push the page wider than a phone. */}
-            <div className="overflow-x-clip">
-              <div className="flex gap-3 overflow-x-auto pb-2">
-                {recent.map((a) => (
-                  <TickerCard key={a.id} agent={a} className="shrink-0 basis-[260px]" />
-                ))}
-              </div>
-            </div>
-          </section>
-        )}
-
         <section>
           <BigHead
             title="Indexes"
@@ -177,7 +156,7 @@ export default async function HomePage() {
           <Suspense fallback={<IndexesGridSkeleton count={Math.max(indexes.length, 6)} />}>
             <IndexesGrid indexes={indexes} />
           </Suspense>
-          <ScoringChangeNote window="30d" className="mt-3" />
+          <ScoringChangeNote window="30d" className="mt-3 hidden sm:block" />
         </section>
       </div>
     </div>
@@ -196,7 +175,8 @@ function Leaderboard({
   linkLabel: string;
 }) {
   return (
-    <div className="rounded-md border border-border bg-card">
+    // min-w-0: without it a long description widens the grid past the screen.
+    <div className="min-w-0 rounded-md border border-border bg-card">
       <div className="flex items-baseline justify-between border-b border-border px-4 py-3">
         <h2 className="text-sm font-semibold">{title}</h2>
         <Link href={href} className="text-xs text-primary hover:underline">
@@ -212,16 +192,25 @@ function Leaderboard({
         {items.map((a, i) => (
           <li
             key={a.id}
-            className="flex items-center gap-3 border-t border-border px-4 py-2.5 first:border-t-0"
+            // Five rows are enough on a phone; the full list is one tap away.
+            className={cn(
+              "flex items-center gap-3 border-t border-border px-4 py-2.5 first:border-t-0",
+              i >= 5 && "hidden md:flex",
+            )}
           >
             <span className="num w-5 shrink-0 text-right text-xs text-muted-foreground">
               {i + 1}
             </span>
             <Link
               href={`/agents/${a.slug}`}
-              className="min-w-0 flex-1 truncate text-sm font-medium hover:text-primary"
+              className="group min-w-0 flex-1"
             >
-              {a.name}
+              <span className="block truncate text-sm font-medium group-hover:text-primary">
+                {a.name}
+              </span>
+              <span className="block truncate text-xs text-muted-foreground">
+                {summaryLine(a)}
+              </span>
             </Link>
             <span className="num shrink-0 text-sm font-semibold">
               {formatScore(a.score?.agent_score)}
@@ -241,6 +230,19 @@ function Leaderboard({
 // cold render: TTFB drops from ~6s to ~2s when the backend is slow,
 // because indexHistories and the capability rail no longer serialise
 // behind the main Promise.all.
+
+// What the row is, under its name. "pi" or "impeccable" means nothing on
+// its own. Models get their price, since most names are familiar.
+function summaryLine(a: AgentSummary): string | null {
+  if (a.entity_kind !== "foundation_model") {
+    return descriptionWithoutName(a.name, a.description);
+  }
+  const price = (v: unknown) =>
+    typeof v === "number" && v > 0 ? `$${Number(v.toFixed(2))}` : null;
+  const input = price(a.facts?.input_price_per_million);
+  const output = price(a.facts?.output_price_per_million);
+  return input && output ? `${input} in, ${output} out per million tokens` : null;
+}
 
 async function IndexesGrid({ indexes }: { indexes: IndexSummary[] }) {
   // One batched fetch covers all sparklines. Falls back to a fan-out
@@ -270,15 +272,31 @@ async function IndexesGrid({ indexes }: { indexes: IndexSummary[] }) {
     );
   }
   return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {indexes.map((i) => (
-        <IndexCard
-          key={i.id}
-          index={i}
-          history={histBySlug[i.slug] ?? []}
-        />
-      ))}
-    </div>
+    <>
+      {/* Six chart cards run to two and a half phone screens. */}
+      <ul className="rounded-md border border-border bg-card sm:hidden">
+        {indexes.map((i) => (
+          <li key={i.id} className="border-t border-border first:border-t-0">
+            <Link href={`/indexes/${i.slug}`} className="flex items-center gap-3 px-4 py-2.5">
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium">{i.name}</span>
+                <span className="block truncate text-xs text-muted-foreground">
+                  {INDEX_SUMMARIES[i.slug]}
+                </span>
+              </span>
+              <span className="num shrink-0 text-sm font-semibold">
+                {formatScore(i.composite_value)}
+              </span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <div className="hidden gap-4 sm:grid sm:grid-cols-2 lg:grid-cols-3">
+        {indexes.map((i) => (
+          <IndexCard key={i.id} index={i} history={histBySlug[i.slug] ?? []} />
+        ))}
+      </div>
+    </>
   );
 }
 
@@ -476,12 +494,15 @@ function MoverList({
         {items.length === 0 && (
           <li className="px-4 py-4 text-xs text-muted-foreground">{emptyHint}</li>
         )}
-        {items.map((m) => (
+        {items.map((m, i) => (
           <li
             key={m.agent.slug}
             // ``items-start`` so when a long name wraps to a second
             // line the score+chip still align to the top of the row.
-            className="flex items-start gap-3 border-t border-border px-4 py-2.5 first:border-t-0"
+            className={cn(
+              "flex items-start gap-3 border-t border-border px-4 py-2.5 first:border-t-0",
+              i >= 3 && "hidden md:flex",
+            )}
           >
             <Link
               href={`/agents/${m.agent.slug}`}

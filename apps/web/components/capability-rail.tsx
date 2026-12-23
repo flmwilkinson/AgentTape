@@ -1,7 +1,6 @@
 import Link from "next/link";
 import { ArrowUpRight, Github, Globe } from "lucide-react";
 import { formatScore } from "@/lib/format";
-import { MobileCollapse } from "@/components/mobile-collapse";
 import { MoverChip } from "@/components/mover-chip";
 import { CAPABILITIES } from "@/lib/taxonomy";
 
@@ -75,13 +74,11 @@ export function CapabilityRail({ groups }: Props) {
   if (groups === null) {
     return (
       <FallbackPanel
-        kicker="Top-agents rail unavailable"
+        kicker="Temporarily unavailable"
         body={
           <>
-            We couldn&apos;t load the live top-3 per capability — the
-            server returned an error. The capability cards below still
-            link through to the full sector pages (filters, compare,
-            scorecards) so you can browse without it.
+            We couldn&apos;t load the top agents for each job. Pick a job to
+            see its full list.
           </>
         }
       />
@@ -101,9 +98,7 @@ export function CapabilityRail({ groups }: Props) {
         kicker="No listings yet"
         body={
           <>
-            No agents have been tagged + admitted into a capability yet.
-            New listings appear here automatically once the discovery
-            service tags and the scoring service rates them.
+            No agents have been sorted by job yet. Pick a job to see its page.
           </>
         }
       />
@@ -111,38 +106,44 @@ export function CapabilityRail({ groups }: Props) {
   }
 
   return (
-    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+    <>
+    {/* Phones: one tap to the job, with its current top agent. */}
+    <div className="grid grid-cols-2 gap-2 md:hidden">
+      {filtered.map((g) => (
+        <Link
+          key={g.value}
+          href={`/sectors/capability/${g.value}`}
+          className="min-w-0 rounded-md border border-border bg-card px-3 py-2.5 active:bg-subtle"
+        >
+          <span className="block text-sm font-medium">
+            {CAPABILITIES.find((c) => c.slug === g.value)?.label ?? g.display_name}
+          </span>
+          <span className="block truncate text-xs text-muted-foreground">
+            Top: {g.agents[0].name}
+          </span>
+        </Link>
+      ))}
+    </div>
+    <div className="hidden gap-4 md:grid md:grid-cols-2 lg:grid-cols-3">
       {filtered.map((g) => (
         <div
           key={g.value}
           className="rounded-md border border-border bg-card"
         >
-          {/* Mobile collapses each capability so the section is a tidy
-              list of 10 headers instead of ~40 stacked rows. Desktop
-              renders inline (toggle hidden by MobileCollapse). The
-              "All →" link sits outside the toggle so a user can tap
-              through to the sector page without first expanding the
-              card. */}
-          <MobileCollapse
-            header={
-              <>
-                <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
-                  {g.display_name}
-                </div>
-                <div className="text-xs text-muted-foreground">
-                  {BLURBS[g.value]}
-                </div>
-              </>
-            }
-            trailing={
-              <Link
-                href={`/sectors/capability/${g.value}`}
-                className="text-[10px] font-mono uppercase tracking-wider text-primary hover:underline"
-              >
-                All →
-              </Link>
-            }
-          >
+          <div className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-2.5">
+            <div className="min-w-0">
+              <div className="font-mono text-[10px] uppercase tracking-[0.2em] text-muted-foreground">
+                {g.display_name}
+              </div>
+              <div className="text-xs text-muted-foreground">{BLURBS[g.value]}</div>
+            </div>
+            <Link
+              href={`/sectors/capability/${g.value}`}
+              className="shrink-0 font-mono text-[10px] uppercase tracking-wider text-primary hover:underline"
+            >
+              All →
+            </Link>
+          </div>
           <ul>
             {g.agents.map((a, i) => (
               <li
@@ -155,11 +156,6 @@ export function CapabilityRail({ groups }: Props) {
                 // this. Costs nothing when content fits.
                 className="overflow-hidden border-t border-border px-3 py-2.5 first:border-t-0 sm:px-4"
               >
-                {/* Two-line layout on phones (rank+name+score on top,
-                    delta + external links below) so a long agent name
-                    doesn't fight five sibling elements for ~340px of
-                    width. From sm: up the original single-row look
-                    is plenty. */}
                 <div className="flex items-center gap-2 sm:gap-3">
                   <span className="shrink-0 font-mono text-xs text-muted-foreground tabular-nums">
                     #{i + 1}
@@ -173,7 +169,7 @@ export function CapabilityRail({ groups }: Props) {
                   <span className="num shrink-0 text-sm font-semibold">
                     {formatScore(a.score?.agent_score ?? null)}
                   </span>
-                  <span className="hidden shrink-0 sm:inline-flex">
+                  <span className="inline-flex shrink-0">
                     {a.score?.delta_24h != null ? (
                       <MoverChip
                         delta={a.score.delta_24h}
@@ -182,33 +178,17 @@ export function CapabilityRail({ groups }: Props) {
                       />
                     ) : null}
                   </span>
-                  <span className="hidden shrink-0 sm:inline-flex">
+                  <span className="inline-flex shrink-0">
                     <ExternalLinks agent={a} />
                   </span>
                 </div>
-                {(a.score?.delta_24h != null ||
-                  a.github_repo ||
-                  a.homepage_url) && (
-                  <div className="mt-1.5 flex items-center justify-between sm:hidden">
-                    {a.score?.delta_24h != null ? (
-                      <MoverChip
-                        delta={a.score.delta_24h}
-                        unit="score"
-                        variant="outline"
-                      />
-                    ) : (
-                      <span />
-                    )}
-                    <ExternalLinks agent={a} />
-                  </div>
-                )}
               </li>
             ))}
           </ul>
-          </MobileCollapse>
         </div>
       ))}
     </div>
+    </>
   );
 }
 

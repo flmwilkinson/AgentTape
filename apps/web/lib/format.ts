@@ -89,7 +89,8 @@ export function descriptionWithoutName(
   const rest = description.startsWith(prefix)
     ? description.slice(prefix.length).trim()
     : description.trim();
-  return rest || description;
+  // Some sources lost their emoji on the way in and left "????" behind.
+  return (rest || description).replace(/\?{3,}\s*/g, "").trim();
 }
 
 // Rank labels are per entity kind (score.rank_now ranks within it).
