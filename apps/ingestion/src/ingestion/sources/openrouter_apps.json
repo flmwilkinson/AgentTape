@@ -1,0 +1,12 @@
+{
+  "_README": "OpenRouter app name -> agent slug on AgentTape. Add a name only after checking on openrouter.ai/apps that the app is that project. null means checked and not an agent we list. The ingestor logs busy names that are missing from here.",
+  "apps": {
+    "Hermes Agent": "hermes-agent",
+    "pi": "pi",
+    "Claude Code": "claude-code",
+    "Codex": "codex",
+    "DeepSeek Harness": "deepseek-harness",
+    "omp": "oh-my-pi",
+    "Cline": "cline"
+  }
+}

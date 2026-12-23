@@ -40,6 +40,7 @@ from ingestion.sources.mcp import MCPRegistryListedIngestor
 from ingestion.sources.news_mentions import NewsMentionsIngestor
 from ingestion.sources.openrouter_pricing import OpenRouterPricingIngestor
 from ingestion.sources.openrouter_usage import (
+    OpenRouterAppTokens30dIngestor,
     OpenRouterTokenVolume30dIngestor,
 )
 from ingestion.sources.packages import NPMWeeklyIngestor, PyPIMonthlyIngestor
@@ -83,6 +84,7 @@ __all__ = [
     "MastodonMentions7dIngestor",
     "NPMWeeklyIngestor",
     "NewsMentionsIngestor",
+    "OpenRouterAppTokens30dIngestor",
     "OpenRouterPricingIngestor",
     "OpenRouterTokenVolume30dIngestor",
     "ProductHuntUpvotesIngestor",

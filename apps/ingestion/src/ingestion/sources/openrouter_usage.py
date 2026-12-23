@@ -1,29 +1,32 @@
-"""openrouter_token_volume_30d — real-traffic adoption for foundation models.
+"""Token traffic through OpenRouter, for models and for agents.
 
-OpenRouter routes a meaningful share of public LLM traffic. Token
-volume there is the closest public proxy to "models people are
-actually paying to call in production" — it routinely diverges from
-benchmark rank in ways that benchmark scores alone can't catch.
+Both come from OpenRouter's Data API (https://openrouter.ai/docs), which
+is CC BY 4.0: credit "Source: OpenRouter (openrouter.ai/rankings)" where
+the figures are shown. It needs any OpenRouter API key
+(``OPENROUTER_API_KEY``) and skips without one. Limits are 30 requests a
+minute and 500 a day; a daily run makes four.
 
-There is no documented stats API, and the frontend endpoint this used
-to read (``/api/frontend/models``) now returns 404. Each public model
-page (``https://openrouter.ai/<id>``) still embeds the data behind the
-usage chart it renders: ``top_apps_chart``, one row per day per
-variant for the last ~31 days with ``total_prompt_tokens`` and
-``total_completion_tokens``. We sum the last 30 days. A page is 1–2 MB,
-so this runs on the SLOW tier, two pages at a time.
+openrouter_token_volume_30d — foundation models
+    ``datasets/rankings-daily`` gives tokens per day for that day's 50
+    busiest models. We add up the last 30 completed days. A model that
+    never made the 50 gets no reading, which is not a zero, and one that
+    made it on some days is undercounted. So the scorer lets this signal
+    raise a score and never lower it.
 
-Match:
-    ``facts["openrouter_id"]`` when present; otherwise the OpenRouter
-    catalogue (``/api/v1/models``) matched by the slug the promoter
-    derives from the display name, as ``openrouter_pricing`` does.
+openrouter_app_tokens_30d — agents
+    ``datasets/app-rankings`` gives the busiest apps over the same 30
+    days, by name only. Names are matched through a hand-checked list
+    (``openrouter_apps.json``), because "pi" or "Codex" could be anyone.
+    Busy apps missing from the list are logged so it can be extended.
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
+from collections import defaultdict
+from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 from typing import Any, ClassVar
 
 import httpx
@@ -34,13 +37,10 @@ from ingestion.sources.openrouter_pricing import MODELS, _slug
 
 log = logging.getLogger(__name__)
 
-PAGE = "https://openrouter.ai/{model_id}"
+DATASETS = "https://openrouter.ai/api/v1/datasets"
 WINDOW_DAYS = 30
-CONCURRENCY = 2
-# The chart data is only rendered for browser-like clients.
-UA = "Mozilla/5.0 (compatible; AgentTape/1.0; +https://agenttape.com)"
-
-_CHART_KEY = "top_apps_chart"
+APPS_PAGE = 100
+APP_NAMES_PATH = Path(__file__).parent / "openrouter_apps.json"
 
 
 class OpenRouterTokenVolume30dIngestor(Ingestor):
@@ -49,64 +49,114 @@ class OpenRouterTokenVolume30dIngestor(Ingestor):
     tier: ClassVar[str] = "slow"
 
     async def fetch(self, agents: list[AgentRow]) -> list[SignalReading]:
+        key = self.settings.openrouter_api_key
         fms = [a for a in agents if a.entity_kind == "foundation_model"]
-        if not fms:
+        if not key or not fms:
             return []
-        by_slug = await _catalogue_by_slug(self._http)
-        sem = asyncio.Semaphore(CONCURRENCY)
+        rows = await _dataset(self._http, key, "rankings-daily", window(datetime.now(UTC)))
+        if not rows:
+            return []
+        by_slug, id_by_permaslug = await _catalogue(self._http)
+        tokens = tokens_by_model(rows, id_by_permaslug)
         captured = datetime.now(UTC)
-        cutoff = (captured - timedelta(days=WINDOW_DAYS)).date()
-
-        async def one(a: AgentRow) -> SignalReading | None:
-            mid = resolve_model_id(a, by_slug)
-            if not mid:
-                return None
-            async with sem:
-                try:
-                    r = await self._http.get(
-                        PAGE.format(model_id=mid),
-                        headers={"User-Agent": UA},
-                        timeout=40.0,
-                    )
-                except Exception as e:  # noqa: BLE001
-                    log.debug("openrouter page %s failed: %s", mid, e)
-                    return None
-                await asyncio.sleep(0.5)
-            if r.status_code != 200:
-                return None
-            tokens = tokens_in_window(r.text, cutoff)
-            if tokens is None:
-                return None
-            return SignalReading(
-                agent_id=a.id,
-                source=SignalSource.OPENROUTER_TOKEN_VOLUME_30D,
-                value=float(tokens),
-                captured_at=captured,
+        out = [
+            SignalReading(
+                agent_id=a.id, source=self.source, value=float(tokens[mid]), captured_at=captured
             )
-
-        results = await asyncio.gather(*(one(a) for a in fms))
-        out = [r for r in results if r is not None]
-        log.info("openrouter usage: %d of %d models read", len(out), len(fms))
+            for a in fms
+            if (mid := resolve_model_id(a, by_slug)) and mid in tokens
+        ]
+        log.info("openrouter usage: %d models in the feed, %d matched", len(tokens), len(out))
         return out
+
+
+class OpenRouterAppTokens30dIngestor(Ingestor):
+    name: ClassVar[str] = "openrouter_app_tokens_30d"
+    source: ClassVar[SignalSource] = SignalSource.OPENROUTER_APP_TOKENS_30D
+    tier: ClassVar[str] = "slow"
+
+    async def fetch(self, agents: list[AgentRow]) -> list[SignalReading]:
+        key = self.settings.openrouter_api_key
+        if not key:
+            return []
+        span = window(datetime.now(UTC))
+        rows: list[dict[str, Any]] = []
+        for offset in (0, APPS_PAGE):  # the feed stops at rank 200
+            rows += await _dataset(
+                self._http, key, "app-rankings", {**span, "limit": APPS_PAGE, "offset": offset}
+            )
+        names: dict[str, str | None] = json.loads(APP_NAMES_PATH.read_text())["apps"]
+        tokens, unmatched = tokens_by_app(rows, names)
+        if unmatched:
+            log.info("openrouter apps not in openrouter_apps.json: %s", ", ".join(unmatched[:40]))
+        captured = datetime.now(UTC)
+        return [
+            SignalReading(
+                agent_id=a.id, source=self.source, value=float(tokens[a.slug]), captured_at=captured
+            )
+            for a in agents
+            if a.entity_kind != "foundation_model" and a.slug in tokens
+        ]
 
 
 # ----------------------------------------------------------------- helpers
 
 
-async def _catalogue_by_slug(http: httpx.AsyncClient) -> dict[str, str]:
-    """Promoter-style slug -> OpenRouter id, for agents whose facts
-    payload (and so ``openrouter_id``) is missing."""
+def window(now: datetime) -> dict[str, str]:
+    """The last 30 completed UTC days, both ends included."""
+    end: date = now.date() - timedelta(days=1)
+    start = end - timedelta(days=WINDOW_DAYS - 1)
+    return {"start_date": start.isoformat(), "end_date": end.isoformat()}
+
+
+async def _dataset(
+    http: httpx.AsyncClient, key: str, name: str, params: dict[str, Any]
+) -> list[dict[str, Any]]:
+    try:
+        r = await http.get(
+            f"{DATASETS}/{name}",
+            params=params,
+            headers={"Authorization": f"Bearer {key}"},
+            timeout=60.0,
+        )
+        if r.status_code != 200:
+            log.warning("openrouter %s returned %d", name, r.status_code)
+            return []
+        data = (r.json() or {}).get("data")
+    except Exception as e:  # noqa: BLE001
+        log.warning("openrouter %s failed: %s", name, e)
+        return []
+    return [d for d in data if isinstance(d, dict)] if isinstance(data, list) else []
+
+
+async def _catalogue(http: httpx.AsyncClient) -> tuple[dict[str, str], dict[str, str]]:
+    """The public model list, two ways.
+
+    Promoter-style slug -> id, for agents whose facts (and so
+    ``openrouter_id``) are missing, and permaslug -> id, because the
+    usage feed names a dated permaslug
+    ("anthropic/claude-sonnet-5.6-20261221") and not the id.
+    """
     try:
         r = await http.get(MODELS, timeout=30.0)
         items = (r.json() or {}).get("data") or [] if r.status_code == 200 else []
     except Exception as e:  # noqa: BLE001
         log.info("openrouter catalogue fetch failed: %s", e)
-        return {}
-    out: dict[str, str] = {}
+        items = []
+    by_slug: dict[str, str] = {}
+    by_permaslug: dict[str, str] = {}
     for m in items:
-        if isinstance(m, dict) and m.get("id") and m.get("name"):
-            out.setdefault(_slug(str(m["name"])), str(m["id"]))
-    return out
+        if not isinstance(m, dict) or not m.get("id"):
+            continue
+        mid = str(m["id"])
+        if m.get("name"):
+            by_slug.setdefault(_slug(str(m["name"])), mid)
+        if m.get("canonical_slug"):
+            # "x/y" and "x/y:free" share a permaslug; the plain id wins.
+            perma = str(m["canonical_slug"])
+            if ":" not in mid or perma not in by_permaslug:
+                by_permaslug[perma] = mid
+    return by_slug, by_permaslug
 
 
 def resolve_model_id(a: AgentRow, by_slug: dict[str, str]) -> str | None:
@@ -117,63 +167,54 @@ def resolve_model_id(a: AgentRow, by_slug: dict[str, str]) -> str | None:
     return by_slug.get((a.slug or "").lower())
 
 
-def tokens_in_window(page: str, cutoff: date) -> int | None:
-    """Prompt + completion tokens for chart days on or after ``cutoff``.
+def _int(v: Any) -> int:
+    # Token counts arrive as decimal strings, to survive JSON parsers.
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return 0
 
-    None when the page carries no chart (unknown model, bot page,
-    layout change) so the agent keeps its last reading. A chart with
-    no rows in the window is a real zero.
-    """
-    rows = _chart_rows(page)
-    if rows is None:
-        return None
-    total = 0
+
+def tokens_by_model(
+    rows: Iterable[dict[str, Any]], id_by_permaslug: dict[str, str]
+) -> dict[str, int]:
+    """OpenRouter id -> tokens over the window. A variant such as
+    ":free" is its own listing with us, so it stays separate."""
+    totals: dict[str, int] = defaultdict(int)
     for row in rows:
-        try:
-            day = date.fromisoformat(str(row.get("date") or "")[:10])
-        except ValueError:
+        perma = str(row.get("model_permaslug") or "")
+        if not perma or perma == "other":
             continue
-        if day < cutoff:
+        base, _, variant = perma.partition(":")
+        mid = id_by_permaslug.get(perma) if variant else None
+        if mid is None:
+            mid = id_by_permaslug.get(base, base).partition(":")[0]
+            if variant and variant != "standard":
+                mid = f"{mid}:{variant}"
+        totals[mid] += _int(row.get("total_tokens"))
+    return dict(totals)
+
+
+def tokens_by_app(
+    rows: Iterable[dict[str, Any]], names: dict[str, str | None]
+) -> tuple[dict[str, int], list[str]]:
+    """(agent slug -> tokens, app names we have no entry for).
+
+    Anyone can send any app name to OpenRouter, so if two apps share one
+    we take the busier and don't add them together. A name mapped to null
+    was looked at and isn't an agent we list.
+    """
+    lookup = {k.casefold(): v for k, v in names.items()}
+    tokens: dict[str, int] = {}
+    unmatched: list[str] = []
+    for row in rows:
+        name = str(row.get("app_name") or "").strip()
+        if not name:
             continue
-        total += int(row.get("total_prompt_tokens") or 0)
-        total += int(row.get("total_completion_tokens") or 0)
-    return total
-
-
-def _chart_rows(page: str) -> list[dict[str, Any]] | None:
-    # The chart sits in a serialised react-query cache. Depending on
-    # where it lands in the RSC payload the JSON is either plain or
-    # escaped inside a JS string (\"key\":[...]).
-    for needle, escaped in (
-        (f'"{_CHART_KEY}":[', False),
-        (f'\\"{_CHART_KEY}\\":[', True),
-    ):
-        i = page.find(needle)
-        if i < 0:
+        if name.casefold() not in lookup:
+            unmatched.append(name)
             continue
-        blob = _balanced(page, page.index("[", i))
-        if blob is None:
-            return None
-        try:
-            if escaped:
-                # The blob is the body of a JSON string: unescape it
-                # the same way a JSON parser would.
-                blob = json.loads(f'"{blob}"')
-            rows = json.loads(blob)
-        except ValueError:
-            return None
-        return [r for r in rows if isinstance(r, dict)] if isinstance(rows, list) else None
-    return None
-
-
-def _balanced(s: str, start: int) -> str | None:
-    depth = 0
-    for j in range(start, len(s)):
-        c = s[j]
-        if c == "[":
-            depth += 1
-        elif c == "]":
-            depth -= 1
-            if depth == 0:
-                return s[start : j + 1]
-    return None
+        slug = lookup[name.casefold()]
+        if slug:
+            tokens[slug] = max(tokens.get(slug, 0), _int(row.get("total_tokens")))
+    return tokens, unmatched

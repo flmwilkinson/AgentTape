@@ -20,6 +20,7 @@ import httpx
 
 from ingestion.enums import SignalSource
 from ingestion.sources.base import AgentRow, Ingestor, SignalReading
+from ingestion.sources.name_tokens import search_phrase
 
 log = logging.getLogger(__name__)
 
@@ -89,6 +90,8 @@ def _slug_for(a: AgentRow) -> str | None:
     if not a.slug:
         return None
     slug = a.slug.lower()
+    if search_phrase(a) and "-" not in slug:
+        return None  # "kiro" on Product Hunt may be another product
     # Strip a trailing "-1", "-2" we may have added at admit time.
     while slug and slug[-1].isdigit() and len(slug) > 4 and slug[-2] == "-":
         slug = slug[:-2]

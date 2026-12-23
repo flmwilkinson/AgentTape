@@ -43,6 +43,7 @@ from ingestion.sources import (
     MCPRegistryListedIngestor,
     NewsMentionsIngestor,
     NPMWeeklyIngestor,
+    OpenRouterAppTokens30dIngestor,
     OpenRouterPricingIngestor,
     OpenRouterTokenVolume30dIngestor,
     ProductHuntUpvotesIngestor,
@@ -122,10 +123,9 @@ SLOW: list[type[Ingestor]] = [
     # and the GitHub Code Search API is the slowest of our github
     # endpoints (30 req/min authenticated).
     GithubReposUsingModelIngestor,
-    # OpenRouter token volume is read off each model's public page
-    # (1–2 MB each, ~550 models) — daily is the right cadence for
-    # that much HTML, and the chart it carries is daily anyway.
+    # OpenRouter's usage datasets update once a day.
     OpenRouterTokenVolume30dIngestor,
+    OpenRouterAppTokens30dIngestor,
     # News mentions across a curated set of tech-news RSS feeds.
     # Slow because the feeds only refresh ~daily and the signal
     # ("is this in the news") doesn't move minute-to-minute.

@@ -25,6 +25,7 @@ import httpx
 
 from ingestion.enums import SignalSource
 from ingestion.sources.base import AgentRow, Ingestor, SignalReading
+from ingestion.sources.name_tokens import search_phrase
 
 log = logging.getLogger(__name__)
 
@@ -94,6 +95,9 @@ class GithubMentions7dIngestor(Ingestor):
 
 def _query_term(a: AgentRow) -> str | None:
     """Pick the most-distinctive token to search code for."""
+    phrase = search_phrase(a)
+    if phrase:
+        return f'"{phrase.lower()}"'
     name = a.slug or ""
     if not name:
         return None

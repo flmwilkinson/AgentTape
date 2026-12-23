@@ -32,6 +32,7 @@ from typing import Any, ClassVar
 
 from ingestion.enums import SignalSource
 from ingestion.sources.base import AgentRow, Ingestor, SignalReading
+from ingestion.sources.name_tokens import search_phrase
 
 log = logging.getLogger(__name__)
 
@@ -111,7 +112,7 @@ class GoogleTrendsScoreIngestor(Ingestor):
 
 def _term_for(a: AgentRow) -> str | None:
     """Search term — prefer the human name to avoid slug noise."""
-    name = (a.name or "").strip()
+    name = (search_phrase(a) or a.name or "").strip()
     if len(name) < 3:
         name = a.slug
     if not name:

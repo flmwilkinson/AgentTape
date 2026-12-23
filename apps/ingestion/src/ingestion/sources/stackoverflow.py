@@ -24,6 +24,7 @@ import httpx
 
 from ingestion.enums import SignalSource
 from ingestion.sources.base import AgentRow, Ingestor, SignalReading
+from ingestion.sources.name_tokens import search_phrase
 
 log = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ def _tag_for(a: AgentRow) -> str | None:
     if "/" in name:
         name = name.split("/", 1)[1]
     name = name.lower().strip()
-    if not name:
+    if not name or (search_phrase(a) and "-" not in name):
         return None
     # Skip obviously-not-a-tag: too short, contains spaces, all-numeric.
     if len(name) < 3 or " " in name or name.isdigit():

@@ -90,6 +90,8 @@ class Settings(BaseSettings):
     # An unmeasured pillar counts at this share of the kind's median for
     # that pillar (0 = counts as zero, the rule before December 2026).
     missing_pillar_factor: float = 0.75
+    # The same, for closed-source agents, whose code can't be read.
+    closed_source_missing_factor: float = 1.0
     # How long recompute batches reuse the pillar medians. Matches the
     # heartbeat so the debouncer's small batches don't re-query.
     population_stats_ttl_seconds: int = 60 * 60

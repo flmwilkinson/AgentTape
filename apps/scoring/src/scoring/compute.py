@@ -28,6 +28,10 @@ zero nor as typical. ``coverage`` records the share of the headline
 weight that rests on measured pillars. If every pillar is null, the
 agent is Unrated as a whole.
 
+Closed-source agents have no repository to read, so for them "no data"
+is normal and says nothing about the product: a pillar that can't be
+measured counts as exactly typical (CLOSED_SOURCE_MISSING_FACTOR, 1.0).
+
 Pillar source lists and weights differ by entity_kind (see
 PILLAR_SOURCES and pillar_weights), so compare scores within a kind.
 
@@ -142,6 +146,8 @@ ANCHORS: dict[SignalSource, float] = {
     # the 80s. The old 1B anchor put 100 at 1e18 tokens and squeezed a
     # 6,000x range (3.5B .. 22T) into 53..74.
     SignalSource.OPENROUTER_TOKEN_VOLUME_30D: 100_000_000,
+    # The same traffic, counted per app. Same unit, same anchor.
+    SignalSource.OPENROUTER_APP_TOKENS_30D: 100_000_000,
     # github_first_response_hours_30d uses an INVERSE special case in
     # scaled() — anchor here is the value-where-the-score-is-50.
     # 24h ↔ 50 means "a one-day median response is the par baseline".
@@ -258,12 +264,18 @@ class SignalGroup:
     same thing in different places, such as installs from PyPI and npm:
     a second, smaller channel adds a little and can never lower the
     group.
+
+    A ``lift_only`` group counts only when it scores above the mean of
+    the other groups, so it can raise the pillar and never lower it. It
+    is for partial views of use, where a low reading means "goes
+    elsewhere" as often as "little used".
     """
 
     name: str
     weight: float
     sources: tuple[SignalSource, ...]
     combine: str = "mean"
+    lift_only: bool = False
 
 
 BREADTH_BONUS = 0.1
@@ -302,11 +314,21 @@ ADOPTION_GROUPS_APPLICATION: tuple[SignalGroup, ...] = (
     # Listed → 75. Not listed counts as no data (most applications are
     # not MCP servers; a zero here used to halve their Adoption).
     SignalGroup("listings", 0.10, (SignalSource.MCP_REGISTRY_LISTED,)),
+    # Tokens sent through OpenRouter. On top of the 1.0 above, because it
+    # only counts when it helps: an agent that calls OpenAI or Anthropic
+    # directly shows little traffic here however widely it is used.
+    SignalGroup(
+        "traffic", 0.30, (SignalSource.OPENROUTER_APP_TOKENS_30D,), lift_only=True
+    ),
 )
 
 ADOPTION_GROUPS_FOUNDATION_MODEL: tuple[SignalGroup, ...] = (
     # Production traffic: the most direct public measure of use.
-    SignalGroup("tokens", 0.40, (SignalSource.OPENROUTER_TOKEN_VOLUME_30D,)),
+    # lift_only: the feed covers each day's 50 busiest models, so the one
+    # in 45th place must not score below the one in 55th with no reading.
+    SignalGroup(
+        "tokens", 0.40, (SignalSource.OPENROUTER_TOKEN_VOLUME_30D,), lift_only=True
+    ),
     # Repositories naming the model: developers building on it.
     SignalGroup("repos", 0.25, (SignalSource.GITHUB_REPOS_USING_MODEL,)),
     # Open-weight downloads; closed models have none and the group drops out.
@@ -364,16 +386,24 @@ def combine_groups(
     total = 0.0
     total_weight = 0.0
     summary: dict[str, Any] = {}
-    for g in groups:
+    # lift_only groups last: each is compared with the mean of the rest.
+    for g in sorted(groups, key=lambda g: g.lift_only):
         values = [scaled_by_source[s] for s in g.sources if s in scaled_by_source]
         if not values:
             summary[g.name] = {"weight": g.weight, "status": "no_data"}
+            if g.lift_only:
+                summary[g.name]["lift_only"] = True
             continue
         if g.combine == "best":
             values.sort(reverse=True)
             score = min(100.0, values[0] + BREADTH_BONUS * sum(values[1:]))
         else:
             score = sum(values) / len(values)
+        if g.lift_only and total_weight > 0 and score <= total / total_weight:
+            summary[g.name] = {
+                "weight": g.weight, "score": score, "status": "not_counted",
+            }
+            continue
         summary[g.name] = {"weight": g.weight, "score": score}
         total += g.weight * score
         total_weight += g.weight
@@ -460,7 +490,9 @@ PILLAR_SOURCES_FOUNDATION_MODEL: dict[str, list[SignalSource]] = {
         SignalSource.GOOGLE_TRENDS_SCORE,
         SignalSource.HF_DOWNLOADS_30D,
         SignalSource.HN_MENTIONS_7D,
-        SignalSource.OPENROUTER_TOKEN_VOLUME_30D,
+        # No token volume here: OpenRouter's feed lists each day's 50
+        # busiest models, so one drifting across 50th place would read
+        # as growth or collapse.
     ],
     # Scored by group, see COMMUNITY_GROUPS_FOUNDATION_MODEL. The
     # social-mention signals feed Adoption and Momentum and stay out
@@ -507,13 +539,26 @@ def _weight_kind(entity_kind: str) -> str:
 # ----------------------------------------------------------- DB queries
 
 
+MAX_READING_AGE_DAYS: dict[SignalSource, int] = {
+    SignalSource.OPENROUTER_TOKEN_VOLUME_30D: 14,
+    SignalSource.OPENROUTER_APP_TOKENS_30D: 14,
+}
+"""Sources whose last reading expires.
+
+Most signals keep their last reading for ever: ingestion only writes a
+value when it changes, so an old one can still be current. OpenRouter's
+feed lists only the busiest models and apps. One that drops off it stops
+getting readings, and its last busy month must not count for ever.
+"""
+
+
 async def _latest_value(
     session: AsyncSession, agent_id: UUID, source: SignalSource
 ) -> float | None:
     r = await session.execute(
         text(
             """
-            SELECT value FROM signals
+            SELECT value, captured_at FROM signals
             WHERE agent_id = :aid AND source = CAST(:src AS signal_source)
             ORDER BY captured_at DESC LIMIT 1
             """
@@ -521,7 +566,12 @@ async def _latest_value(
         {"aid": agent_id, "src": source.value},
     )
     row = r.first()
-    return float(row[0]) if row else None
+    if row is None:
+        return None
+    max_age = MAX_READING_AGE_DAYS.get(source)
+    if max_age is not None and row[1] < datetime.now(UTC) - timedelta(days=max_age):
+        return None
+    return float(row[0])
 
 
 async def _value_at(
@@ -962,6 +1012,18 @@ async def _agent_kind(session: AsyncSession, agent_id: UUID) -> str:
     return (row[0] if row and row[0] else "application")
 
 
+async def _is_closed_source(session: AsyncSession, agent_id: UUID) -> bool:
+    """Hand-listed closed-source product (discovery/scripts/seed_closed_source.py)."""
+    r = await session.execute(
+        text(
+            "SELECT eligibility_reasons->>'closed_source' = 'true' "
+            "FROM agents WHERE id = :id"
+        ),
+        {"id": agent_id},
+    )
+    return bool(r.scalar_one_or_none())
+
+
 async def _agent_flags(session: AsyncSession, agent_id: UUID) -> dict[str, Any] | None:
     r = await session.execute(
         text("SELECT manipulation_flags FROM agents WHERE id = :id"),
@@ -1304,17 +1366,79 @@ async def compute_for_agent(
             "manipulation_flags": list(flags or {}),
         },
     )
+    medians = pop.pillar_medians.get(weight_kind, {})
+    missing_factor = settings.missing_pillar_factor
+    if kind != "foundation_model" and await _is_closed_source(session, agent_id):
+        missing_factor = settings.closed_source_missing_factor
+        pillars.inputs["closed_source"] = True
+        pillars.adoption = fill_missing_groups(
+            pillars.adoption, medians.get("adoption"), adoption_in
+        )
+        pillars.community = fill_thin_community(
+            pillars.community, medians.get("community"), community_in
+        )
     headline = combine_pillars(
         {p: getattr(pillars, p) for p in PILLARS},
         pillar_weights(weight_kind, settings),
-        pop.pillar_medians.get(weight_kind, {}),
-        settings.missing_pillar_factor,
+        medians,
+        missing_factor,
     )
     pillars.agent_score = headline.score
     pillars.coverage = headline.coverage
     pillars.inputs["imputed"] = headline.imputed
     pillars.inputs["coverage"] = headline.coverage
     return pillars
+
+
+def fill_missing_groups(
+    score: float | None, median: float | None, inputs: dict[str, Any]
+) -> float | None:
+    """Adoption floor for a closed product measured on only some groups.
+
+    A group with no data drops out and the rest carry the pillar. A
+    closed product has no stars and often no public installs, so two
+    mentions in a quiet week could be all it is judged on. If counting
+    the missing groups as typical (the median) gives more, use that.
+    Never less: a product with 2 million weekly installs shouldn't be
+    pulled towards the median for having no stars.
+    """
+    groups = inputs.get("groups") or {}
+    if score is None or median is None:
+        return score
+    measured = sum(g["weight"] for g in groups.values() if "status" not in g)
+    missing = sum(
+        g["weight"]
+        for g in groups.values()
+        if g.get("status") == "no_data" and not g.get("lift_only")
+    )
+    if measured <= 0 or missing <= 0 or score >= median:
+        return score
+    inputs["missing_groups_at_median"] = {"measured": score, "median": median}
+    return (measured * score + missing * median) / (measured + missing)
+
+
+MIN_COMMUNITY_SIGNALS = 3
+
+
+def fill_thin_community(
+    community: float | None, median: float | None, inputs: dict[str, Any]
+) -> float | None:
+    """Community for a closed product measured on only one or two signals.
+
+    Contributors and forks don't exist for it, so a busy week on Bluesky
+    alone would score 100. Up to MIN_COMMUNITY_SIGNALS, the missing ones
+    count as the median, the rule benchmarks already follow: unmeasured
+    is typical, neither a penalty nor a bonus.
+    """
+    if community is None or median is None:
+        return community
+    n = sum(1 for v in inputs.values() if isinstance(v, dict) and "scaled" in v)
+    missing = MIN_COMMUNITY_SIGNALS - n
+    if n == 0 or missing <= 0:
+        return community
+    filled = (n * community + missing * median) / MIN_COMMUNITY_SIGNALS
+    inputs["filled_to_three_signals"] = {"measured": community, "median": median}
+    return filled
 
 
 def cap_efficiency(

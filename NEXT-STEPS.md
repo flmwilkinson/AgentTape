@@ -9,7 +9,7 @@ What's left that only you can do (accounts, decisions), as of
 | 2 | AdSense: wait, then reapply | AdSense dashboard | 5 min, from mid-January | Waiting (rejected 8 Dec) |
 | 3 | Search Console and Bing | Google / Bing webmaster sites | 15 min | To do |
 | 4 | Build traffic and publish | Anywhere | Ongoing | To do |
-| 5 | Decisions for Claude | Reply in a session | 2 min | 3 of 8 done; 5 waiting on you |
+| 5 | Decisions for Claude | Reply in a session | 2 min | See the open boxes |
 
 ---
 
@@ -22,7 +22,14 @@ started on 21 Dec, so the movers list has filled up with other
 ordinary-word names (assay, Maestro, SAGE, Trading). Do this before any
 Hacker News post.
 
-- [ ] Deploy (commands below). The code is on `main`.
+- [ ] Get the ranking update onto `main`: tell Claude to merge
+      `ccr-59df72da-f2y4os`. Do it just before you deploy, because the website
+      updates itself on merge and its methodology page describes the new rules.
+- [ ] Create a key at https://openrouter.ai/keys (no credit needed) and add
+      `OPENROUTER_API_KEY=...` to `/opt/agenttape/.env`. Without it both
+      traffic signals skip, and old traffic readings stop counting after
+      14 days.
+- [ ] Deploy (commands below).
 - [ ] Preview the clean-up. It writes nothing:
 
       docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.clean_listings
@@ -33,8 +40,18 @@ Hacker News post.
 - [ ] Run it again with `--apply`. It **permanently deletes** the download
       readings of wrongly matched packages, and takes duplicate listings
       out of the rankings (their pages keep working).
+- [ ] Add the closed-source agents. The first line previews, the second writes:
+
+      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.seed_closed_source
+      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.seed_closed_source --apply
+
 - [ ] Check https://agenttape.com about an hour later. `juice` should have
-      dropped.
+      dropped. GitHub Copilot and Devin should have pages. Traffic is
+      collected once a day, so it can take a day to show.
+
+**What changes in the scores:** on 23 Dec readings the same 20 models stay
+in the top 20, and most models move by less than a point. o3 and Perplexity
+Sonar fall by about 7.
 
 The same deploy makes agent pages load faster: five API calls no longer
 rank every agent first.
@@ -183,18 +200,22 @@ Reply "yes" or "no" to any of these in a session and Claude will do it.
       from section 3.
 - [x] **Send the Models, Trending, New and Sectors tables in the page
       HTML.** Done 22 Dec.
-- [ ] **Publish the ratings and usage article** once you've read it:
-      `apps/web/content/articles/top-rated-vs-most-used-ai-models.mdx`.
-- [ ] **Add API traffic to agent scores.** Models already use it (40% of
-      Adoption). OpenRouter's Data API also lists traffic per app, such as
-      Claude Code and Codex. It needs a free OpenRouter API key, and should
-      replace the way model traffic is collected now. The signal should
-      only ever raise a score: an app that calls providers directly shows
-      little or no traffic there, and that says nothing about its use.
-- [ ] **List closed-source agents.** Discovery works from public code, so
-      Cursor, Devin, Replit, Lovable and Windsurf aren't listed. This needs
-      a hand-checked list, and a rule that a score with no public data
-      behind it counts as the average instead of 75% of it.
+- [ ] **Publish the ratings and usage article.** Held in
+      `docs/articles/top-rated-vs-most-used-ai-models.mdx`, off the site. Its
+      traffic figures need redoing from OpenRouter's official feed first,
+      which needs the API key. To publish: move it to
+      `apps/web/content/articles/` and its CSV to `apps/web/public/data/`.
+- [x] **Add API traffic to agent scores.** Built 23 Dec, not deployed.
+      Traffic can raise a score and can't lower one. App names are matched
+      through `apps/ingestion/src/ingestion/sources/openrouter_apps.json`; the
+      ingestion log lists busy apps missing from it.
+- [x] **List closed-source agents.** Built 23 Dec, not deployed: 13 products
+      in `apps/discovery/scripts/seed_closed_source.json`. What can't be
+      measured about them counts as typical.
+- [ ] **Add well-known open agents that discovery missed.** OpenHands,
+      OpenClaw, Kilo Code, Goose, Aider, Strix and Grok Build (which now
+      includes Cursor) have no listing on 23 Dec. Several are among the
+      busiest apps on OpenRouter.
 - [ ] **Shorter or curated agent pages:** index only the top few hundred
       agents, or add a short "Fran's take" to the top ones for you to
       write.

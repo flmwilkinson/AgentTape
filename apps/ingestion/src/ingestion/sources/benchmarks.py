@@ -68,7 +68,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ingestion.enums import SignalSource
 from ingestion.sources.base import AgentRow, Ingestor, SignalReading
-from ingestion.sources.name_tokens import search_tokens, word_boundary_regex
+from ingestion.sources.name_tokens import (
+    search_phrase,
+    search_tokens,
+    word_boundary_regex,
+)
 
 log = logging.getLogger(__name__)
 
@@ -525,7 +529,7 @@ def _identifying_tokens(a: AgentRow) -> list[str]:
     ("GPT-5") from the slug + facts. For applications, use the slug,
     repo last segment, and HF model ids — the existing logic.
     """
-    if a.entity_kind == "foundation_model":
+    if a.entity_kind == "foundation_model" or search_phrase(a):
         return search_tokens(a)
     tokens = [a.slug]
     if a.github_repo:

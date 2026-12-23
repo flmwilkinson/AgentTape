@@ -41,6 +41,8 @@ class Settings(BaseSettings):
     # the ingestor if absent. 1000 requests/day free tier is
     # comfortable for our slow tier.
     artificial_analysis_api_key: str | None = None
+    # Any OpenRouter API key; reading the usage datasets costs nothing.
+    openrouter_api_key: str | None = None
 
     # Tier intervals (seconds). Pulled out of code so tests can crank them down.
     # Originally fast=5min/medium=1h/slow=24h; with ~700 admitted agents

@@ -15,6 +15,7 @@ import httpx
 
 from ingestion.enums import SignalSource
 from ingestion.sources.base import AgentRow, Ingestor, SignalReading
+from ingestion.sources.name_tokens import search_phrase
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +33,8 @@ class MCPRegistryListedIngestor(Ingestor):
         out: list[SignalReading] = []
         captured = datetime.now(UTC)
         for a in agents:
+            if search_phrase(a):
+                continue  # a server called "kiro" isn't the product
             keys = {a.slug.lower()}
             if a.github_repo:
                 keys.add(a.github_repo.lower())

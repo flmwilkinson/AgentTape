@@ -52,6 +52,8 @@ class SignalSource(str, enum.Enum):
     # Migration 0015 — USD to run one Artificial Analysis Intelligence
     # Index task, reasoning tokens included (cost per task, not per token).
     AA_COST_PER_TASK = "aa_cost_per_task"
+    # Migration 0016. Tokens an agent sent through OpenRouter in 30 days.
+    OPENROUTER_APP_TOKENS_30D = "openrouter_app_tokens_30d"
 
 
 class EventKind(str, enum.Enum):
