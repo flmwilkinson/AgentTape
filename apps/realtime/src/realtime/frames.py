@@ -2,7 +2,8 @@
 
 Read from what the snapshotter leaves in Redis each hour, so a visitor
 opening a page never wakes the database. Before the first build (a new
-install, local development) it falls back to SQL.
+install, local development) it falls back to SQL, except in production
+(READ_FALLBACK_SQL=off), where visitors must never wake the database.
 """
 from __future__ import annotations
 
@@ -32,9 +33,15 @@ def _redis() -> Any:
     return _client
 
 
+def _sql_fallback() -> bool:
+    return os.environ.get("READ_FALLBACK_SQL", "on").lower() != "off"
+
+
 async def ticker() -> dict[str, Any]:
     raw = await _redis().get(EVENTS)
     if raw is None:
+        if not _sql_fallback():
+            return {"type": "snapshot", "scope": "ticker", "events": []}
         async with session_factory()() as session:
             return await snapshots.ticker_snapshot(session)
     return {"type": "snapshot", "scope": "ticker", "events": json.loads(raw)}
@@ -43,7 +50,7 @@ async def ticker() -> dict[str, Any]:
 async def agent(slug: str) -> dict[str, Any] | None:
     raw, built = await _redis().hget(AGENTS, slug), await _redis().exists(EVENTS)
     if raw is None:
-        if built:
+        if built or not _sql_fallback():
             return None
         async with session_factory()() as session:
             return await snapshots.agent_snapshot(session, slug)
@@ -53,7 +60,7 @@ async def agent(slug: str) -> dict[str, Any] | None:
 async def index(slug: str) -> dict[str, Any] | None:
     raw, built = await _redis().hget(INDEXES, slug), await _redis().exists(EVENTS)
     if raw is None:
-        if built:
+        if built or not _sql_fallback():
             return None
         async with session_factory()() as session:
             return await snapshots.index_snapshot(session, slug)
@@ -61,7 +68,7 @@ async def index(slug: str) -> dict[str, Any] | None:
 
 
 async def watchlist(slugs: list[str]) -> dict[str, Any]:
-    if slugs and not await _redis().exists(EVENTS):
+    if slugs and _sql_fallback() and not await _redis().exists(EVENTS):
         async with session_factory()() as session:
             return await snapshots.watchlist_snapshot(session, slugs)
     found = await _redis().hmget(AGENTS, slugs) if slugs else []

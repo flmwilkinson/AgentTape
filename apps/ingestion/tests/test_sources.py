@@ -1129,6 +1129,49 @@ async def test_openrouter_app_traffic_matches_only_the_checked_names():
     assert {r.agent_id: r.value for r in out} == {cc.id: 900.0, pi.id: 800.0}
 
 
+async def test_openrouter_credits_the_right_repo_and_reports_the_rest(monkeypatch):
+    import json
+
+    from ingestion.sources import openrouter_usage as ou
+
+    saved: dict = {"old": "x"}
+
+    class Redis:
+        async def delete(self, _k):
+            saved.clear()
+
+        async def hset(self, k, mapping):
+            assert k == "review:apps"
+            saved.update(mapping)
+
+        async def aclose(self):
+            pass
+
+    async def fake_redis(_settings):
+        return Redis()
+
+    monkeypatch.setattr(ou, "open_redis", fake_redis)
+
+    def feed(request: httpx.Request) -> httpx.Response:
+        rows = [("Strix", 900), ("OpenHands", 800), ("Brand New Agent", 700)]
+        data = [{"app_name": n, "total_tokens": str(t)} for n, t in rows]
+        first = request.url.params.get("offset") == "0"
+        return httpx.Response(200, json={"data": data if first else []})
+
+    wrong = _agent(slug="strix", github_repo="someone/strix")
+    package = _agent(slug="strix-cli", github_repo="usestrix/strix")
+    right = _agent(slug="usestrix-strix", github_repo="usestrix/strix.git")
+    async with _client(feed) as http:
+        out = await ou.OpenRouterAppTokens30dIngestor(
+            Settings(openrouter_api_key="k"), http=http
+        ).fetch([wrong, package, right])
+    assert {r.agent_id: r.value for r in out} == {right.id: 900.0}
+    assert {n: json.loads(v)["why"] for n, v in saved.items()} == {
+        "OpenHands": "not listed: OpenHands/OpenHands",
+        "Brand New Agent": "name not checked yet",
+    }
+
+
 async def test_openrouter_traffic_skips_without_a_key():
     from ingestion.sources.openrouter_usage import (
         OpenRouterAppTokens30dIngestor,

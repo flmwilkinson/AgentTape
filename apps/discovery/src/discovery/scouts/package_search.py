@@ -120,7 +120,7 @@ def _gh_from_links(links: dict[str, Any]) -> str | None:
             tail = v.split("github.com/", 1)[1].strip("/")
             parts = tail.split("/")
             if len(parts) >= 2:
-                return f"{parts[0]}/{parts[1]}"
+                return f"{parts[0]}/{parts[1].removesuffix('.git')}"
     return None
 
 

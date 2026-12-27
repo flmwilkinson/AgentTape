@@ -1,25 +1,17 @@
-"""Promoter.
+"""Promoter: turns waiting candidates into listings.
 
-Reads pending discovery_candidates, scores each, admits or rejects.
-
-Scoring (max 1.0):
-  +0.4  has an LLM dependency (langchain/openai/anthropic/llama-index/crewai/autogen)
-  +0.2  README/description matches agent vocabulary
-  +0.2  popularity floor: >=50 stars OR >=1000 HF downloads OR present in MCP registry
-  +0.1  maintained (commits in last 90 days OR pushed_at recent)
-  +0.1  packaged for distribution (npm or PyPI release)
-
-Decision:
-  >= settings.auto_admit_threshold  -> admit
-  <  settings.auto_reject_threshold -> reject
-  in between                         -> stays pending (weekly review)
+Whether something belongs is decided in ``discovery.listing``, before it
+gets here: ``discovery.vet`` looks up a project's full details and stores
+only those that pass, with ``listing`` set on the payload. Anything
+without it (rows from before December 2026) is judged here on what was
+stored.
 
 Admission:
-  - generate slug (idempotent on conflict)
-  - LLM (best-effort) writes a 2-sentence description and picks tags
+  - find the project if it is already listed, under this or an old name
+  - otherwise pick a slug nobody else has
+  - description and tags from the project's own words
   - embedding (best-effort) computed for vibe search
   - emit agent_admitted event into the events table + Redis pub/sub
-  - leave a row in agent_tags for each accepted tag
 """
 from __future__ import annotations
 
@@ -27,10 +19,10 @@ import json
 import logging
 import re
 import time
-from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID
 
+import httpx
 import redis.asyncio as redis_async
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -38,24 +30,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from discovery.config import Settings, get_settings
 from discovery.enrichment import compute_embedding, enrich_agent
 from discovery.enums import DiscoverySource, DiscoveryVia
+from discovery.listing import RULES, judge
+from discovery.package_owner import current_name
+from discovery.vet import repo_of
 
 log = logging.getLogger(__name__)
 
-LLM_DEP_PATTERNS = re.compile(
-    # Frameworks (named in the spec).
-    r"\b(langchain|openai|anthropic|llama[-_ ]?index|crew[- ]?ai|autogen|"
-    r"litellm|ollama|vllm|google-generativeai|cohere|"
-    # "or model API in code" — model names + the umbrella term itself.
-    r"gpt[- ]?[345o]?|claude|gemini|mistral|deepseek|llama[- ]?[234]|"
-    r"large[- ]?language[- ]?model|llm|llms)\b",
-    re.IGNORECASE,
-)
-AGENT_VOCAB = re.compile(
-    r"\b(autonomous|multi[- ]?step|plan(?:s|ning)?|tool[- ]?use|"
-    r"browser[- ]?(use|agent)|agent(?:s|ic)?|chain[- ]?of[- ]?thought|"
-    r"self[- ]?correct|orchestrat(?:e|ion))\b",
-    re.IGNORECASE,
-)
 SLUG_NONALNUM = re.compile(r"[^a-z0-9]+")
 DISCOVERY_VIA_BY_SOURCE: dict[DiscoverySource, DiscoveryVia] = {
     DiscoverySource.GITHUB: DiscoveryVia.GITHUB_SEARCH,
@@ -75,352 +55,156 @@ async def run_promoter(
     *,
     max_seconds: float | None = None,
 ) -> dict[str, Any]:
-    """Decide on pending candidates, oldest first. With ``max_seconds``
-    it stops there and leaves the rest pending for the next run."""
+    """Decide on waiting candidates. With ``max_seconds`` it stops there
+    and leaves the rest waiting for the next run."""
     settings = settings or get_settings()
     redis_client = redis_async.from_url(settings.redis_url, decode_responses=True)
 
+    # Most popular first: a cap on admissions must never hold back the
+    # project everyone will look for.
     pending = await session.execute(
         text(
             """
             SELECT id, source, source_id, raw_payload
             FROM discovery_candidates
             WHERE promoted_to_agent_id IS NULL AND rejection_reason IS NULL
-            ORDER BY found_at ASC
-            LIMIT :cap
+            ORDER BY raw_payload->>'entity_kind' = 'foundation_model' DESC NULLS LAST,
+                     CASE WHEN raw_payload->>'stargazers_count' ~ '^[0-9]+$'
+                          THEN CAST(raw_payload->>'stargazers_count' AS bigint) END
+                     DESC NULLS LAST,
+                     found_at ASC
+            LIMIT 1000
             """
         ),
-        {"cap": max(settings.max_candidates_per_run * 5, 500)},
     )
     rows = pending.all()
 
-    admitted, rejected, pending_review = 0, 0, 0
+    admitted = linked = rejected = 0
     started = time.monotonic()
-    for cand_id, source, source_id, payload in rows:
-        if max_seconds is not None and time.monotonic() - started >= max_seconds:
-            log.info("promoter: out of time, the rest wait for the next run")
-            break
-        p = payload or {}
-
-        # Foundation models from a curated catalogue (openrouter) bypass
-        # the agent-shaped scoring rubric — that rubric assumes things
-        # like "has an LLM dependency", which is meaningless when the
-        # candidate IS an LLM. Admit at a neutral baseline; the scoring
-        # service will recompute against model-specific signals.
-        if p.get("entity_kind") == "foundation_model":
-            await _admit(
-                session, redis_client, settings,
-                cand_id, source, source_id, p,
-                score=settings.auto_admit_threshold,
-                reasons={"foundation_model_catalogue": True},
+    async with httpx.AsyncClient(timeout=10.0) as http:
+        for cand_id, source, source_id, payload in rows:
+            if max_seconds is not None and time.monotonic() - started >= max_seconds:
+                log.info("promoter: out of time, the rest wait for the next run")
+                break
+            p = payload or {}
+            if admitted >= settings.max_admissions_per_update:
+                break
+            # Foundation models come from OpenRouter's own catalogue, so
+            # there is nothing to judge.
+            if p.get("entity_kind") == "foundation_model":
+                reasons: dict[str, Any] = {"foundation_model_catalogue": True}
+            elif p.get("listing"):
+                reasons = p["listing"]
+            elif not repo_of(p):
+                # Nothing a claim could be checked against, or a user could run.
+                await _reject(session, cand_id, {"kind": "no repository"})
+                rejected += 1
+                continue
+            else:
+                j = judge(p)
+                reasons = {"rules": RULES, "kind": j.kind, "why": j.why}
+                if j.verdict != "list":
+                    await _reject(session, cand_id, {"verdict": j.verdict, **reasons})
+                    rejected += 1
+                    continue
+            added = await _admit(
+                session, redis_client, http, settings, cand_id, source, source_id, p, reasons
             )
-            admitted += 1
-            continue
-
-        # Architectural rule: an "agent" must have a deployable
-        # artifact — a GitHub repo, a published package, or an HF
-        # model id. Without one, it's documentation, marketing copy
-        # or a research paper, not a thing a user can run. The arxiv
-        # scout used to violate this with paper-as-candidate emits;
-        # we patched the scout but pending old candidates still
-        # exist in the queue. Defense in depth: reject here too so
-        # any future scout that forgets the rule can't pollute the
-        # index.
-        has_artifact = bool(
-            p.get("github_repo")
-            or p.get("full_name")
-            or p.get("packages")
-            or p.get("hf_model_ids")
-            or p.get("id")  # HF model/space id
-        )
-        if not has_artifact:
-            await _reject(session, cand_id, 0.0, {"no_deployable_artifact": True})
-            rejected += 1
-            continue
-
-        # Substance filter: archived or disabled GitHub repos are a
-        # known source of low-signal admissions ("we ranked an
-        # abandoned tutorial repo above Claude Code"). The GitHub
-        # search API surfaces ``archived`` and ``disabled`` flags;
-        # rejecting on either means we never store the agent in the
-        # first place. Marking with a clear reason so we can audit
-        # the rejection list later and back this off if it's too
-        # aggressive.
-        if p.get("archived") is True:
-            await _reject(session, cand_id, 0.0, {"github_archived": True})
-            rejected += 1
-            continue
-        if p.get("disabled") is True:
-            await _reject(session, cand_id, 0.0, {"github_disabled": True})
-            rejected += 1
-            continue
-
-        score, reasons = score_candidate(p, source)
-        if score >= settings.auto_admit_threshold:
-            await _admit(
-                session,
-                redis_client,
-                settings,
-                cand_id,
-                source,
-                source_id,
-                payload or {},
-                score,
-                reasons,
-            )
-            admitted += 1
-        elif score < settings.auto_reject_threshold:
-            await _reject(session, cand_id, score, reasons)
-            rejected += 1
-        else:
-            # Sticky pending — leave the row alone but record the score so
-            # weekly review can sort by it.
-            await session.execute(
-                text(
-                    """
-                    UPDATE discovery_candidates
-                    SET raw_payload = jsonb_set(
-                        COALESCE(raw_payload, CAST('{}' AS jsonb)),
-                        '{eligibility}', CAST(:enrich AS jsonb), true
-                    )
-                    WHERE id = :id
-                    """
-                ),
-                {
-                    "id": cand_id,
-                    "enrich": json.dumps(
-                        {"score": score, "reasons": reasons, "decision": "pending_review"}
-                    ),
-                },
-            )
-            pending_review += 1
+            admitted += added
+            linked += not added
 
     await session.commit()
     await redis_client.aclose()
-    log.info(
-        "promoter: admitted=%d rejected=%d pending_review=%d (of %d candidates)",
-        admitted,
-        rejected,
-        pending_review,
-        len(rows),
-    )
-    return {
-        "candidates_seen": len(rows),
-        "admitted": admitted,
-        "rejected": rejected,
-        "pending_review": pending_review,
+    out = {
+        "candidates_seen": len(rows), "admitted": admitted, "linked": linked, "rejected": rejected,
     }
-
-
-# --------------------------------------------------------------- scoring
-
-
-def score_candidate(
-    payload: dict[str, Any], source: str
-) -> tuple[float, dict[str, Any]]:
-    """Return (score, reasons). ``reasons`` is shaped for storage on agents.eligibility_reasons."""
-    reasons: dict[str, Any] = {}
-    score = 0.0
-
-    blob = _haystack(payload)
-
-    llm_dep = LLM_DEP_PATTERNS.search(blob)
-    if llm_dep:
-        score += 0.4
-        reasons["llm_dep"] = llm_dep.group(0).lower()
-
-    if AGENT_VOCAB.search(blob):
-        score += 0.2
-        reasons["agent_vocab"] = True
-
-    pop = _popularity_floor(payload, source)
-    if pop:
-        score += 0.2
-        reasons["popularity"] = pop
-
-    if _maintained(payload):
-        score += 0.1
-        reasons["maintained"] = True
-
-    if _packaged(payload, source):
-        score += 0.1
-        reasons["packaged"] = True
-
-    # Substance bonuses — small nudges for shape signals that
-    # correlate with real projects vs vibe-coded weekend dumps.
-    # Each is bounded so they can't admit junk on their own; the
-    # core score still has to clear the auto-admit threshold.
-    substance = _substance_score(payload)
-    if substance > 0:
-        score += substance
-        reasons["substance"] = round(substance, 2)
-
-    return min(score, 1.0), reasons
-
-
-def _substance_score(p: dict[str, Any]) -> float:
-    """Soft signals that the project is substantive.
-
-    Each signal is small (≤0.05) so even all of them together can't
-    flip a candidate from below auto-reject to above auto-admit.
-    They mainly help borderline cases where the core rubric returns
-    a "pending review" score and one of these tips it into admission.
-
-      • topics_count — GitHub repos with ≥3 declared topics tend to
-        be better-organised than topic-less dumps. Ditto npm
-        ``keywords`` and HF ``tags``.
-      • description_depth — a repo description longer than ~80 chars
-        usually means the maintainer wrote a real summary instead of
-        leaving it blank. Empty descriptions correlate with low
-        substance (and with auto-generated repos).
-      • multiple_packaging — published to more than one ecosystem
-        (e.g. npm AND a github repo, or pypi AND docker) signals a
-        maintained, distributed product.
-      • active_commits — pushed within the last 14 days, not just
-        within the 90d "maintained" floor. Tighter recency captures
-        live development.
-    """
-    bonus = 0.0
-    topics = (p.get("topics") or []) + (p.get("tags") or []) + (
-        p.get("keywords") or []
-    )
-    if len(topics) >= 3:
-        bonus += 0.05
-
-    desc = (
-        p.get("description")
-        or p.get("summary")
-        or (p.get("info") or {}).get("summary")
-        or ""
-    )
-    if isinstance(desc, str) and len(desc.strip()) >= 80:
-        bonus += 0.05
-
-    if p.get("packages") and (
-        p.get("github_repo") or p.get("full_name")
-    ):
-        bonus += 0.05
-
-    for key in ("pushed_at", "updated_at", "lastModified"):
-        v = p.get(key)
-        if not v:
-            continue
-        try:
-            ts = _parse_dt(v)
-        except (ValueError, TypeError):
-            continue
-        if ts and (datetime.now(UTC) - ts) <= timedelta(days=14):
-            bonus += 0.05
-            break
-
-    return bonus
-
-
-def _haystack(p: dict[str, Any]) -> str:
-    fields = [
-        p.get("description"),
-        p.get("summary"),
-        p.get("name"),
-        p.get("full_name"),
-        p.get("hn_title"),
-        p.get("title"),
-        p.get("story_text"),
-        " ".join(p.get("topics") or []),
-        " ".join(p.get("tags") or []),
-        " ".join(p.get("keywords") or []),
-        p.get("language"),
-    ]
-    return " ".join(str(f) for f in fields if f)
-
-
-def _popularity_floor(p: dict[str, Any], source: str) -> str | None:
-    if (p.get("stargazers_count") or 0) >= 50:
-        return f"{p['stargazers_count']} stars"
-    if (p.get("downloads") or 0) >= 1000:
-        return f"{p['downloads']} downloads"
-    if (p.get("points") or 0) >= 50:
-        return f"{p['points']} HN points"
-    if str(source) == DiscoverySource.MCP_REGISTRY.value:
-        return "listed in MCP registry"
-    return None
-
-
-def _maintained(p: dict[str, Any]) -> bool:
-    for key in ("pushed_at", "lastModified", "updated_at"):
-        v = p.get(key)
-        if not v:
-            continue
-        try:
-            ts = _parse_dt(v)
-        except (ValueError, TypeError):
-            continue
-        if ts and (datetime.now(UTC) - ts) <= timedelta(days=90):
-            return True
-    return False
-
-
-def _packaged(p: dict[str, Any], source: str) -> bool:
-    if str(source) in {DiscoverySource.NPM.value, DiscoverySource.PYPI.value}:
-        return True
-    # Some github candidates declared themselves npm/pypi too.
-    return bool(p.get("packages") or p.get("packaged"))
-
-
-def _parse_dt(v: Any) -> datetime | None:
-    if isinstance(v, datetime):
-        return v if v.tzinfo else v.replace(tzinfo=UTC)
-    if isinstance(v, str):
-        # Tolerate trailing Z.
-        s = v.replace("Z", "+00:00")
-        try:
-            return datetime.fromisoformat(s)
-        except ValueError:
-            return None
-    return None
+    log.info("promoter: %s", out)
+    return out
 
 
 # ----------------------------------------------------------- admit/reject
 
 
+async def _find_listing(
+    session: AsyncSession, http: httpx.AsyncClient, repo: str, slug: str
+) -> tuple[UUID | None, str]:
+    """(the listing this repo already has, or None; the slug to use).
+
+    A slug used to be enough to call two projects the same, so
+    agent0ai/agent-zero was taken for amorey/agent-zero and never listed.
+    A listing named after a package isn't matched: packages often name a
+    repo they were forked from.
+    """
+    rows = (
+        await session.execute(
+            text(
+                "SELECT id, slug, regexp_replace(lower(github_repo), '\\.git$', '') AS repo, "
+                "eligibility_status::text AS status FROM agents "
+                "WHERE slug = :slug OR (lower(github_repo) IN (lower(:repo), lower(:repo) || '.git') "
+                "AND entity_kind = 'application' AND slug = ANY(:slugs)) "
+                "ORDER BY eligibility_status = 'admitted' DESC"
+            ),
+            {"repo": repo, "slug": slug, "slugs": list(repo_slugs(repo))},
+        )
+    ).all()
+    for r in rows:
+        if r.repo == repo.lower():
+            # It passes now, whatever took it down before.
+            if r.status != "admitted":
+                await session.execute(
+                    text(
+                        "UPDATE agents SET eligibility_status = "
+                        "CAST('admitted' AS eligibility_status) WHERE id = :id"
+                    ),
+                    {"id": r.id},
+                )
+            return r.id, r.slug
+    if not rows:
+        return None, slug
+    # Someone else has the slug, unless it's this project under an old name.
+    holder = rows[0]
+    if holder.repo and await current_name(http, holder.repo) == repo.lower():
+        await session.execute(
+            text("UPDATE agents SET github_repo = :repo WHERE id = :id"),
+            {"repo": repo, "id": holder.id},
+        )
+        return holder.id, holder.slug
+    return None, _make_slug(repo)
+
+
 async def _admit(
     session: AsyncSession,
     redis_client: Any,
+    http: httpx.AsyncClient,
     settings: Settings,
     candidate_id: UUID,
     source: str,
     source_id: str,
     payload: dict[str, Any],
-    score: float,
     reasons: dict[str, Any],
-) -> None:
+) -> bool:
+    """List a project. False if it was listed already and is only linked."""
     name = _extract_name(payload, source_id)
     slug = _make_slug(name)
     src_enum = DiscoverySource(source) if isinstance(source, str) else source
     via = DISCOVERY_VIA_BY_SOURCE.get(src_enum, DiscoveryVia.MANUAL)
 
-    enrichment = await enrich_agent(settings, payload, name)
-    embedding = await compute_embedding(
-        settings, f"{name}\n{enrichment.description}"
-    )
     # entity_kind is carried through on the payload by scouts that
     # admit non-application stocks (openrouter for foundation_model,
     # eventually mcp registries for mcp_server). Default is application.
     entity_kind = payload.get("entity_kind") or "application"
 
-    # The same repo reaches us as "repo" from one scout and "owner/repo"
-    # from another. Reuse the slug it is already listed under, so the
-    # insert below conflicts and links to that row.
     github_repo = _extract_github(payload, source_id, src_enum)
-    if entity_kind == "application" and github_repo and slug in repo_slugs(github_repo):
-        listed = await session.execute(
-            text(
-                "SELECT slug FROM agents WHERE lower(github_repo) = lower(:repo) "
-                "AND entity_kind = 'application' AND slug = ANY(:slugs) "
-                "ORDER BY eligibility_status = 'admitted' DESC LIMIT 1"
-            ),
-            {"repo": github_repo, "slugs": list(repo_slugs(github_repo))},
-        )
-        slug = listed.scalar_one_or_none() or slug
+    if entity_kind == "application" and github_repo:
+        listed, slug = await _find_listing(session, http, github_repo, slug)
+        if listed is not None:
+            await _link(session, candidate_id, listed)
+            return False
+
+    enrichment = await enrich_agent(settings, payload, name)
+    embedding = await compute_embedding(
+        settings, f"{name}\n{enrichment.description}"
+    )
 
     # Insert agent. UNIQUE(slug) guarantees idempotency on retries.
     inserted = await session.execute(
@@ -429,13 +213,13 @@ async def _admit(
             INSERT INTO agents (
                 id, slug, name, description, homepage_url, entity_kind,
                 github_repo, hf_org, hf_model_ids, package_names, arxiv_ids,
-                discovered_via, eligibility_status, eligibility_score,
+                discovered_via, eligibility_status,
                 eligibility_reasons, last_admitted_check_at
             ) VALUES (
                 gen_random_uuid(), :slug, :name, :desc, :homepage, :entity_kind,
                 :github, :hforg, :hfmodels, CAST(:packages AS jsonb), :arxiv,
                 CAST(:via AS discovery_via),
-                CAST('admitted' AS eligibility_status), :score,
+                CAST('admitted' AS eligibility_status),
                 CAST(:reasons AS jsonb), now()
             )
             ON CONFLICT (slug) DO NOTHING
@@ -453,13 +237,12 @@ async def _admit(
             "hfmodels": _extract_hf_models(payload, src_enum),
             "packages": json.dumps(
                 _merge_packages(
-                    _extract_packages(payload, src_enum),
                     enrichment.detected_packages,
+                    _extract_packages(source_id, src_enum),
                 )
             ),
             "arxiv": _extract_arxiv(payload, src_enum),
             "via": via.value,
-            "score": score,
             "reasons": json.dumps(reasons),
         },
     )
@@ -500,20 +283,15 @@ async def _admit(
             display_name=family.title(),
         )
 
-    # Mark candidate as promoted.
-    await session.execute(
-        text(
-            "UPDATE discovery_candidates SET promoted_to_agent_id = :aid WHERE id = :cid"
-        ),
-        {"aid": agent_id, "cid": candidate_id},
-    )
+    await _link(session, candidate_id, agent_id)
+    if row is None:
+        return False
 
     # Event row + Redis publish.
     event_payload = {
         "agent_id": str(agent_id),
         "slug": slug,
         "name": name,
-        "score": score,
         "reasons": reasons,
         "via": via.value,
     }
@@ -535,10 +313,18 @@ async def _admit(
         await redis_client.publish(f"events.agent.{slug}", body)
     except Exception as e:
         log.warning("redis publish failed: %s", e)
+    return True
+
+
+async def _link(session: AsyncSession, candidate_id: UUID, agent_id: UUID) -> None:
+    await session.execute(
+        text("UPDATE discovery_candidates SET promoted_to_agent_id = :aid WHERE id = :cid"),
+        {"aid": agent_id, "cid": candidate_id},
+    )
 
 
 async def _reject(
-    session: AsyncSession, candidate_id: UUID, score: float, reasons: dict[str, Any]
+    session: AsyncSession, candidate_id: UUID, reasons: dict[str, Any]
 ) -> None:
     await session.execute(
         text(
@@ -550,7 +336,7 @@ async def _reject(
         ),
         {
             "id": candidate_id,
-            "reason": json.dumps({"score": score, "reasons": reasons}),
+            "reason": json.dumps(reasons),
         },
     )
 
@@ -648,30 +434,17 @@ def _extract_hf_models(
     return [hf_id] if hf_id else None
 
 
-def _extract_packages(
-    payload: dict[str, Any], source: DiscoverySource
-) -> dict[str, str]:
-    out: dict[str, str] = {}
-    if source == DiscoverySource.NPM and payload.get("name"):
-        out["npm"] = payload["name"]
-    if source == DiscoverySource.PYPI and payload.get("name"):
-        out["pypi"] = payload["name"]
-    return out
+def _extract_packages(source_id: str, source: DiscoverySource) -> dict[str, str]:
+    """The package that led us here; its scout uses the name as source_id."""
+    if source in (DiscoverySource.NPM, DiscoverySource.PYPI):
+        return {source.value: source_id}
+    return {}
 
 
-def _merge_packages(
-    primary: dict[str, str], detected: dict[str, str]
-) -> dict[str, str]:
-    """Merge auto-detected package names with what the source already
-    provides. The source-of-truth (npm/pypi scout payload) wins on
-    conflict; auto-detect just fills in missing keys. That way an npm
-    discovery still has its own scope-prefixed package name, and only
-    the GitHub-discovered repos pick up package_names from the file
-    detector."""
-    merged = dict(primary)
-    for k, v in detected.items():
-        merged.setdefault(k, v)
-    return merged
+def _merge_packages(main: dict[str, str], found: dict[str, str]) -> dict[str, str]:
+    """The repo's own package first. The one a scout found may be a small
+    add-on from the same repo."""
+    return {**found, **main}
 
 
 def _extract_arxiv(

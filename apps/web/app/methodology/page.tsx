@@ -248,13 +248,31 @@ P* = the cheapest price among models of equal or better Quality (within 2 points
 
         <H2 id="discovery">How things get listed</H2>
         <p>
-          Software searches GitHub, Hugging Face, npm, PyPI, arXiv, Hacker News
-          and MCP registries for agents, and reads the OpenRouter catalogue for
-          models. A candidate gets points for using a language model, describing
-          itself as an agent, having some users, being maintained and being
-          packaged for install. Enough points and it is listed automatically.
-          Archived repos are rejected. Listing means we found it, not that we
-          recommend it.
+          Once a day software reads every GitHub project with 500 or more stars
+          that mentions agents, assistants or MCP. Every half hour it looks for
+          new ones that people have started to use. It also watches npm, PyPI,
+          arXiv, Hacker News and MCP registries, and reads the OpenRouter
+          catalogue for models.
+        </p>
+        <p>
+          Each project is then judged on how it describes itself, including its
+          readme if the short description isn&apos;t enough. We list three
+          things: agents, frameworks for building agents, and MCP servers. We
+          leave out reading lists, courses, prompt and skill packs, benchmarks,
+          model files, tools made for agents to use, copies of other projects
+          and archived projects.
+        </p>
+        <p>
+          It also needs at least 10 stars. A project with plenty of stars and
+          almost no forks waits, and so does a new one that shares its name with
+          a well-known agent, because fake copies of popular agents look like
+          that.
+        </p>
+        <p>
+          To catch what the software misses, we check well-known projects by hand
+          and compare our list with the apps that send the most traffic through
+          OpenRouter. Popular projects the software can&apos;t place go to a
+          person. Being listed doesn&apos;t mean we recommend something.
         </p>
         <p>
           Closed-source products such as Devin and GitHub Copilot have no public

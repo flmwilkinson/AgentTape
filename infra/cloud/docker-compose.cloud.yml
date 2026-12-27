@@ -64,6 +64,8 @@ services:
       # at compose-parse time, which would override env_file with an
       # empty value when the shell doesn't have it exported.
       REDIS_URL: redis://redis:6379/0
+      # Never answer visitors from Neon: each query would keep it awake.
+      READ_FALLBACK_SQL: "off"
     expose:
       - "8001"
     depends_on:
@@ -110,6 +112,8 @@ services:
       # at compose-parse time, which would override env_file with an
       # empty value when the shell doesn't have it exported.
       REDIS_URL: redis://redis:6379/0
+      # Never answer visitors from Neon: each query would keep it awake.
+      READ_FALLBACK_SQL: "off"
     expose:
       - "8002"
     depends_on:

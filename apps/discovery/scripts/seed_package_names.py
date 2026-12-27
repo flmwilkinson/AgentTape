@@ -33,7 +33,7 @@ SEED_PATH = Path(__file__).parent / "seed_package_names.json"
 
 
 async def main() -> None:
-    seed = json.loads(SEED_PATH.read_text())
+    seed = json.loads(SEED_PATH.read_text(encoding="utf-8"))
     seed.pop("_README", None)
 
     settings = get_settings()

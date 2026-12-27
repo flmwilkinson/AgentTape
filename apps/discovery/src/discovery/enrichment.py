@@ -345,8 +345,12 @@ def _tags_from_rules(payload: dict[str, Any]) -> dict[str, list[str]]:
                 break
 
     # Deployment — pick first match.
+    kind = (payload.get("listing") or {}).get("kind")
     for dep, kw in DEPLOYMENT_RULES:
         if dep not in TAXONOMY["deployment"]:
+            continue
+        # Most projects mention MCP; few are MCP servers.
+        if dep == "mcp-server" and kind not in (None, "mcp-server"):
             continue
         if any(k in haystack for k in kw):
             out["deployment"].append(dep)

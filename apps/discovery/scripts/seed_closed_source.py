@@ -126,7 +126,7 @@ async def seed_products(session: AsyncSession, products: list[dict[str, Any]]) -
 
 
 async def main(apply: bool) -> None:
-    products = json.loads(SEED_PATH.read_text())["products"]
+    products = json.loads(SEED_PATH.read_text(encoding="utf-8"))["products"]
     url = get_settings().database_url
     if url.startswith("postgresql://"):
         url = "postgresql+asyncpg://" + url[len("postgresql://") :]

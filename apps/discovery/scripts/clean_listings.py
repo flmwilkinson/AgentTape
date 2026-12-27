@@ -135,7 +135,7 @@ async def main() -> None:
 
     url = get_settings().database_url.replace("postgresql://", "postgresql+asyncpg://", 1)
     engine = create_async_engine(url)
-    seed = json.loads(SEED_PATH.read_text())
+    seed = json.loads(SEED_PATH.read_text(encoding="utf-8"))
     async with async_sessionmaker(engine)() as session, httpx.AsyncClient(timeout=10) as http:
         lines = await clean_packages(session, http, seed)
         lines += await retire_duplicates(session)

@@ -1,9 +1,10 @@
 """Long-running discovery service.
 
-Hosts /health and runs each scout on its own APScheduler job. Scouts
-queue what they find in Redis; the hourly database window stores the
-queue and runs the promoter (``discovery.window``). The CLI (``python -m discovery.run``) is the same code path used
-for one-off invocations and tests.
+Hosts /health and runs each scout on its own APScheduler job. What the
+scouts find is judged (``discovery.vet``) and queued in Redis; the hourly
+database window stores the queue and runs the promoter
+(``discovery.window``). The CLI (``python -m discovery.run``) uses the
+same code for one-off runs.
 
 Set ``DISCOVERY_SCHEDULER=off`` to disable the scheduler (useful when
 running just the FastAPI part for local dev).
@@ -25,7 +26,9 @@ from fastapi import FastAPI, HTTPException
 
 from discovery.config import get_settings
 from discovery.scouts import ALL_SCOUTS, Scout
+from discovery.scouts.base import queue_candidates
 from discovery.telemetry import init as init_telemetry
+from discovery.vet import vet
 from discovery.window import handle_window
 from discovery.window_worker import serve
 
@@ -39,7 +42,12 @@ async def _run_scout_job(scout_cls: type[Scout]) -> None:
     scout = scout_cls(settings)
     client = redis_async.from_url(settings.redis_url, decode_responses=True)
     try:
-        await scout.collect(client)
+        seen = kept = 0
+        async for batch in scout.batches():
+            keep = await vet(client, scout._http, settings, batch)
+            await queue_candidates(client, keep)
+            seen, kept = seen + len(batch), kept + len(keep)
+        log.info("scout %s saw %d, %d to list", scout_cls.name, seen, kept)
     except Exception:  # noqa: BLE001
         log.exception("scout %s failed", scout_cls.name)
     finally:

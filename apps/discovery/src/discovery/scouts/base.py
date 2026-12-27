@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Sequence
 from dataclasses import dataclass
 from typing import Any, ClassVar
 
@@ -57,75 +57,74 @@ class Scout(ABC):
     def discover(self) -> AsyncIterator[Candidate]:
         """Yield candidates from the source. Implementations are async generators."""
 
-    async def _capped(self) -> AsyncIterator[Candidate]:
-        cap = self.settings.max_candidates_per_run
-        seen = 0
-        async for cand in self.discover():
-            seen += 1
-            if seen > cap:
-                log.info("scout %s hit cap of %d candidates", self.name, cap)
-                return
-            yield cand
-
-    async def collect(self, redis_client: Any) -> int:
-        """Run one pass into the Redis queue. No database.
-
-        The queue is a hash keyed by (source, source_id), so a candidate
-        seen again before the next window replaces itself.
-        """
-        queued = 0
-        async for cand in self._capped():
-            await redis_client.hset(
-                QUEUE, f"{cand.source.value}|{cand.source_id}", _to_json(cand.raw_payload)
-            )
-            queued += 1
-        log.info("scout %s queued %d candidates", self.name, queued)
-        return queued
-
-    async def run(self, session: AsyncSession) -> int:
-        """Run one pass straight into the database; return count inserted."""
-        inserted = 0
-        seen = 0
-        async for cand in self._capped():
-            seen += 1
-            if await insert_candidate(session, cand.source.value, cand.source_id, _to_json(cand.raw_payload)):
-                inserted += 1
-        await session.commit()
-        log.info("scout %s saw %d, inserted %d new candidates", self.name, seen, inserted)
-        return inserted
+    async def batches(self, size: int = 100) -> AsyncIterator[list[Candidate]]:
+        """What the source has, in batches, so a long pass that fails
+        partway keeps what it found. Doesn't touch the database."""
+        batch: list[Candidate] = []
+        try:
+            async for cand in self.discover():
+                batch.append(cand)
+                if len(batch) >= size:
+                    yield batch
+                    batch = []
+        except httpx.HTTPError as e:
+            log.warning("scout %s stopped early: %s", self.name, e)
+        if batch:
+            yield batch
 
 
-async def insert_candidate(
-    session: AsyncSession, source: str, source_id: str, payload: str
-) -> bool:
-    """Insert a new candidate; return True iff a new row was added.
+async def queue_candidates(redis_client: Any, candidates: Sequence[Candidate]) -> None:
+    """Leave candidates for the next database window. The queue is a hash
+    keyed by (source, source_id), so one seen again replaces itself."""
+    fields = {f"{c.source.value}|{c.source_id}": _to_json(c.raw_payload) for c in candidates}
+    if fields:
+        await redis_client.hset(QUEUE, mapping=fields)
 
-    On conflict, a promoted candidate whose raw_payload was nulled
-    gets it back. That payload is the agent's facts store
-    (openrouter_id etc.) and older retention runs stripped it, so
-    re-seeing the candidate heals the agent. ``xmax = 0`` tells a
-    fresh insert apart from that repair update.
+
+async def insert_candidates(
+    session: AsyncSession, candidates: Sequence[Candidate]
+) -> int:
+    """Store candidates in one statement; return how many were new.
+
+    Two kinds of row are updated when seen again:
+
+    - a promoted candidate whose raw_payload was nulled gets it back. That
+      payload is the agent's facts store (openrouter_id etc.) and older
+      retention runs stripped it;
+    - a rejected candidate that now passes (``listing`` is set by
+      ``discovery.vet``) goes back in the queue. A rejection used to be
+      for good, even when it was made on a name alone.
+
+    ``xmax = 0`` tells a fresh insert apart from those.
     """
+    if not candidates:
+        return 0
+    unique = {(c.source.value, c.source_id): c for c in candidates}
     result = await session.execute(
         text(
             """
             INSERT INTO discovery_candidates (id, source, source_id, raw_payload)
-            VALUES (gen_random_uuid(), CAST(:source AS discovery_source), :sid, CAST(:payload AS jsonb))
+            SELECT gen_random_uuid(), CAST(t.source AS discovery_source), t.sid,
+                   CAST(t.payload AS jsonb)
+            FROM unnest(CAST(:sources AS text[]), CAST(:sids AS text[]),
+                        CAST(:payloads AS text[])) AS t(source, sid, payload)
             ON CONFLICT (source, source_id) DO UPDATE
-                SET raw_payload = EXCLUDED.raw_payload
-                WHERE discovery_candidates.raw_payload IS NULL
-                  AND discovery_candidates.promoted_to_agent_id IS NOT NULL
+                SET raw_payload = EXCLUDED.raw_payload, rejection_reason = NULL
+                WHERE (discovery_candidates.raw_payload IS NULL
+                       AND discovery_candidates.promoted_to_agent_id IS NOT NULL)
+                   OR (discovery_candidates.rejection_reason IS NOT NULL
+                       AND discovery_candidates.promoted_to_agent_id IS NULL
+                       AND EXCLUDED.raw_payload -> 'listing' IS NOT NULL)
             RETURNING (xmax = 0) AS inserted
             """
         ),
         {
-            "source": source,
-            "sid": source_id,
-            "payload": payload,
+            "sources": [source for source, _ in unique],
+            "sids": [sid for _, sid in unique],
+            "payloads": [_to_json(c.raw_payload) for c in unique.values()],
         },
     )
-    row = result.first()
-    return bool(row and row[0])
+    return sum(1 for row in result if row.inserted)
 
 
 def _to_json(payload: dict[str, Any]) -> str:

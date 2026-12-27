@@ -123,8 +123,7 @@ export function SiteFooter() {
             </div>
             <p className="max-w-xs text-xs text-muted-foreground">
               Live ranking of AI agents and foundation models, updated
-              hourly from public signals. No curated list. Every input
-              published.
+              hourly from public signals. Every input published.
             </p>
           </div>
 

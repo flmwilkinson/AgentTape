@@ -13,8 +13,9 @@ the whole run; the other registry still produces candidates.
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import AsyncIterator
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from discovery.enums import DiscoverySource
 from discovery.scouts.base import Candidate, Scout
@@ -46,7 +47,9 @@ class MCPRegistriesScout(Scout):
                 return
             data = r.json()
             servers = data.get("servers") or data.get("items") or []
-            for s in servers:
+            for entry in servers:
+                # Since late 2026 each entry is {"server": {...}, "_meta": {...}}.
+                s = entry.get("server") or entry
                 sid = s.get("name") or s.get("id")
                 if not sid:
                     continue
@@ -57,13 +60,14 @@ class MCPRegistriesScout(Scout):
                         "registry": "official",
                         "name": sid,
                         "description": s.get("description"),
-                        "repository": s.get("repository"),
+                        "github_repo": _github(s.get("repository")),
                         "version": s.get("version_detail") or s.get("version"),
                         "packages": s.get("packages"),
                         "remotes": s.get("remotes"),
                     },
                 )
-            cursor = (data.get("metadata") or {}).get("next_cursor")
+            meta = data.get("metadata") or {}
+            cursor = meta.get("nextCursor") or meta.get("next_cursor")
             if not cursor:
                 break
 
@@ -93,10 +97,17 @@ class MCPRegistriesScout(Scout):
                         "slug": sid,
                         "name": s.get("name"),
                         "description": s.get("description"),
-                        "repository": s.get("repository"),
+                        "github_repo": _github(s.get("repository")),
                         "homepage": s.get("homepage"),
                         "license": s.get("license"),
                         "tags": s.get("tags"),
                     },
                 )
             page += 1
+
+
+def _github(repository: Any) -> str | None:
+    """"owner/name" from a repository field, which is a URL or holds one."""
+    url = repository.get("url") if isinstance(repository, dict) else repository
+    m = re.search(r"github\.com[/:]([\w-]+/[\w.-]+)", str(url or ""))
+    return m.group(1).removesuffix(".git") if m else None

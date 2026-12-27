@@ -7,7 +7,7 @@ import pytest
 from scripts.seed_closed_source import SEED_PATH, seed_products
 from sqlalchemy import text
 
-PRODUCTS = json.loads(SEED_PATH.read_text())["products"]
+PRODUCTS = json.loads(SEED_PATH.read_text(encoding="utf-8"))["products"]
 
 
 def test_list_is_well_formed():

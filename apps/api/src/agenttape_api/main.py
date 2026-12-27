@@ -17,6 +17,7 @@ from sqlalchemy import text
 
 from agenttape_api.db.session import session_factory
 from agenttape_api.rate_limit import limiter, public_rate_limit
+from agenttape_api.reader import sql_fallback
 from agenttape_api.routes import ROUTERS
 from agenttape_api.snapshot.model import current_reader, keep_fresh, refresh_once
 from agenttape_api.telemetry import init as init_telemetry
@@ -124,6 +125,10 @@ async def ready() -> dict[str, Any]:
     reader = current_reader()
     if reader is not None:
         return {"status": "ready", "source": "snapshot", "built_at": reader.snapshot.built_at}
+    if not sql_fallback():
+        raise HTTPException(
+            status_code=503, detail={"status": "not_ready", "reason": "no snapshot yet"}
+        )
     try:
         async with session_factory()() as session:
             await session.execute(text("SELECT 1"))
