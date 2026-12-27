@@ -29,7 +29,7 @@ pointing at its own Dockerfile path.
 | `DATABASE_URL` | ✓ | ✓ | ✓ | ✓ | ✓ |   | Neon (pooled, `postgresql://`) |
 | `REDIS_URL` | ✓ | ✓ | ✓ | ✓ | ✓ |   | Upstash (TLS, `rediss://`) |
 | `GITHUB_TOKEN` |   |   | ✓ | ✓ |   |   | GitHub PAT |
-| `HUGGINGFACE_TOKEN` |   |   | ✓ | ✓ |   |   | HF token (optional) |
+| `HUGGINGFACE_TOKEN` |   |   |   | ✓ |   |   | HF token (optional) |
 | `REDDIT_CLIENT_ID` / `_SECRET` |   |   |   | ✓ |   |   | reddit.com/prefs/apps |
 | `ANTHROPIC_API_KEY` |   |   | ✓ |   | ✓ |   | Anthropic console |
 | `VOYAGE_API_KEY` | ✓ |   | ✓ |   |   |   | Voyage AI |

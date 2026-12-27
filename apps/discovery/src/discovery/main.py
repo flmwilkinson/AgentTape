@@ -2,8 +2,9 @@
 
 Hosts /health and runs each scout on its own APScheduler job. What the
 scouts find waits in Redis until the next database update, when
-``discovery.cycle`` stores it and runs the promoter. The CLI (``python -m discovery.run``) is the same code path used
-for one-off invocations and tests.
+``discovery.cycle`` stores it and runs the promoter. The CLI
+(``python -m discovery.run``) is the same code path used for one-off
+invocations and tests.
 
 Set ``DISCOVERY_SCHEDULER=off`` to disable the scheduler (useful when
 running just the FastAPI part for local dev).
@@ -27,6 +28,7 @@ from discovery import cycle
 from discovery.config import get_settings
 from discovery.scouts import ALL_SCOUTS, Scout
 from discovery.telemetry import init as init_telemetry
+from discovery.vet import vet
 
 init_telemetry("agenttape-discovery")
 
@@ -34,9 +36,15 @@ log = logging.getLogger(__name__)
 
 
 async def _run_scout_job(scout_cls: type[Scout], redis_client: Any) -> None:
-    scout = scout_cls(get_settings())
+    settings = get_settings()
+    scout = scout_cls(settings)
+    seen = kept = 0
     try:
-        await cycle.add_candidates(redis_client, await scout.collect())
+        async for batch in scout.batches():
+            keep = await vet(redis_client, scout._http, settings, batch)
+            await cycle.add_candidates(redis_client, keep)
+            seen, kept = seen + len(batch), kept + len(keep)
+        log.info("scout %s saw %d, %d to list", scout_cls.name, seen, kept)
     except Exception:  # noqa: BLE001
         log.exception("scout %s failed", scout_cls.name)
     finally:

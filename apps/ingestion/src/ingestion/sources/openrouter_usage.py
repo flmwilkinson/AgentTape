@@ -17,7 +17,9 @@ openrouter_app_tokens_30d — agents
     ``datasets/app-rankings`` gives the busiest apps over the same 30
     days, by name only. Names are matched through a hand-checked list
     (``openrouter_apps.json``), because "pi" or "Codex" could be anyone.
-    Busy apps missing from the list are logged so it can be extended.
+    Busy apps we can't match are kept in Redis (``review:apps``) for a
+    person to look at with ``python -m discovery.review``: an agent people
+    use heavily and we don't list shows up there.
 """
 from __future__ import annotations
 
@@ -28,11 +30,12 @@ from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 from typing import Any, ClassVar
+from uuid import UUID
 
 import httpx
 
 from ingestion.enums import SignalSource
-from ingestion.sources.base import AgentRow, Ingestor, SignalReading
+from ingestion.sources.base import AgentRow, Ingestor, SignalReading, open_redis
 from ingestion.sources.openrouter_pricing import MODELS, _slug
 
 log = logging.getLogger(__name__)
@@ -40,6 +43,7 @@ log = logging.getLogger(__name__)
 DATASETS = "https://openrouter.ai/api/v1/datasets"
 WINDOW_DAYS = 30
 APPS_PAGE = 100
+REVIEW_APPS = "review:apps"
 APP_NAMES_PATH = Path(__file__).parent / "openrouter_apps.json"
 
 
@@ -87,16 +91,42 @@ class OpenRouterAppTokens30dIngestor(Ingestor):
             )
         names: dict[str, str | None] = json.loads(APP_NAMES_PATH.read_text())["apps"]
         tokens, unmatched = tokens_by_app(rows, names)
-        if unmatched:
-            log.info("openrouter apps not in openrouter_apps.json: %s", ", ".join(unmatched[:40]))
+        ids = {who: listing_for(who, agents) for who in tokens}
+        if rows:
+            missing = dict.fromkeys(unmatched, "name not checked yet")
+            missing |= {
+                n: f"not listed: {who}"
+                for n, who in names.items()
+                if who in tokens and ids[who] is None
+            }
+            await self._save_missing(rows, missing)
         captured = datetime.now(UTC)
         return [
             SignalReading(
-                agent_id=a.id, source=self.source, value=float(tokens[a.slug]), captured_at=captured
+                agent_id=agent_id, source=self.source, value=float(tokens[who]), captured_at=captured
             )
-            for a in agents
-            if a.entity_kind != "foundation_model" and a.slug in tokens
+            for who, agent_id in ids.items()
+            if agent_id is not None
         ]
+
+    async def _save_missing(self, rows: list[dict[str, Any]], missing: dict[str, str]) -> None:
+        """Replace the review list with this run's. Losing it costs nothing."""
+        log.info("openrouter apps we can't credit: %s", ", ".join(list(missing)[:40]) or "none")
+        used = {str(r.get("app_name") or "").strip(): _int(r.get("total_tokens")) for r in rows}
+        try:
+            redis_client = await open_redis(self.settings)
+            await redis_client.delete(REVIEW_APPS)
+            if missing:
+                await redis_client.hset(
+                    REVIEW_APPS,
+                    mapping={
+                        n: json.dumps({"tokens": used.get(n, 0), "why": why})
+                        for n, why in missing.items()
+                    },
+                )
+            await redis_client.aclose()
+        except Exception as e:  # noqa: BLE001
+            log.warning("couldn't save the app review list: %s", e)
 
 
 # ----------------------------------------------------------------- helpers
@@ -195,10 +225,28 @@ def tokens_by_model(
     return dict(totals)
 
 
+def listing_for(who: str, agents: Iterable[AgentRow]) -> UUID | None:
+    """The listing for a slug or, better, a GitHub "owner/name".
+
+    Two projects can want one slug, and the wrong one may have it, so a
+    repo is the safer way to say who is meant.
+    """
+    apps = [a for a in agents if a.entity_kind != "foundation_model"]
+    if "/" not in who:
+        return next((a.id for a in apps if a.slug == who), None)
+    same = [
+        a for a in apps if (a.github_repo or "").lower().removesuffix(".git") == who.lower()
+    ]
+    # Packages from the same repo are listed separately. The project's own
+    # listing is named after the repo.
+    same.sort(key=lambda a: a.slug not in (_slug(who.split("/")[1]), _slug(who)))
+    return same[0].id if same else None
+
+
 def tokens_by_app(
     rows: Iterable[dict[str, Any]], names: dict[str, str | None]
 ) -> tuple[dict[str, int], list[str]]:
-    """(agent slug -> tokens, app names we have no entry for).
+    """(slug or repo from the list -> tokens, app names we have no entry for).
 
     Anyone can send any app name to OpenRouter, so if two apps share one
     we take the busier and don't add them together. A name mapped to null

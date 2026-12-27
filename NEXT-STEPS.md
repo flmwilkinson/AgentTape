@@ -83,6 +83,22 @@ Hacker News post.
       docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.seed_closed_source
       docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.seed_closed_source --apply
 
+- [ ] Preview the check for listings that aren't agents (model files,
+      courses, reading lists, skill packs, deleted projects). It writes
+      nothing and takes a few minutes:
+
+          docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.audit_listings
+
+- [ ] Read the list. If something should stay, add it under `list` in
+      `apps/discovery/src/discovery/known_projects.json`, push and rebuild
+      discovery. Then run it again with `--apply`. It takes them out of the
+      rankings, and their pages keep working.
+- [ ] The next day, see what's still missing or unclear. This reads Redis
+      only, so it doesn't add to the Neon bill. Paste the output to Claude to
+      settle it, now and about once a month:
+
+          docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m discovery.review
+
 - [ ] Check https://agenttape.com about an hour later. `juice` should have
       dropped. GitHub Copilot and Devin should have pages. Traffic is
       collected once a day, so it can take a day to show.
@@ -251,15 +267,18 @@ Reply "yes" or "no" to any of these in a session and Claude will do it.
       `apps/web/content/articles/` and its CSV to `apps/web/public/data/`.
 - [x] **Add API traffic to agent scores.** Built 23 Dec, not deployed.
       Traffic can raise a score and can't lower one. App names are matched
-      through `apps/ingestion/src/ingestion/sources/openrouter_apps.json`; the
-      ingestion log lists busy apps missing from it.
+      through `apps/ingestion/src/ingestion/sources/openrouter_apps.json`;
+      `python -m discovery.review` shows busy apps missing from it.
 - [x] **List closed-source agents.** Built 23 Dec, not deployed: 13 products
       in `apps/discovery/scripts/seed_closed_source.json`. What can't be
       measured about them counts as typical.
-- [ ] **Add well-known open agents that discovery missed.** OpenHands,
-      OpenClaw, Kilo Code, Goose, Aider, Strix and Grok Build (which now
-      includes Cursor) have no listing on 23 Dec. Several are among the
-      busiest apps on OpenRouter.
+- [x] **Add well-known open agents that discovery missed.** Built 27 Dec,
+      not deployed. OpenHands, OpenClaw, Kilo Code, Goose, Aider, Strix, Grok
+      Build and about 65 others are on a hand-checked list
+      (`apps/discovery/src/discovery/known_projects.json`) that is looked up
+      by name every day. How projects are found and judged was rebuilt:
+      see "Finding agents" in `docs/architecture.md`. The first days will
+      add roughly 1,500 to 2,000 listings, the most popular first.
 - [ ] **Shorter or curated agent pages:** index only the top few hundred
       agents, or add a short "Fran's take" to the top ones for you to
       write.

@@ -2,16 +2,20 @@ from __future__ import annotations
 
 from discovery.scouts.arxiv_scout import ArxivScout
 from discovery.scouts.base import Candidate, Scout
-from discovery.scouts.github_search import GithubSearchScout
-from discovery.scouts.hf_trending import HFTrendingScout
+from discovery.scouts.github_search import (
+    GithubNewScout,
+    GithubSweepScout,
+    KnownProjectsScout,
+)
 from discovery.scouts.hn_firehose import HNFirehoseScout
 from discovery.scouts.mcp_registries import MCPRegistriesScout
 from discovery.scouts.openrouter_models import OpenRouterModelsScout
 from discovery.scouts.package_search import PackageSearchScout
 
 ALL_SCOUTS: list[type[Scout]] = [
-    GithubSearchScout,
-    HFTrendingScout,
+    KnownProjectsScout,
+    GithubNewScout,
+    GithubSweepScout,
     MCPRegistriesScout,
     HNFirehoseScout,
     ArxivScout,
@@ -26,9 +30,10 @@ __all__ = [
     "SCOUT_BY_NAME",
     "ArxivScout",
     "Candidate",
-    "GithubSearchScout",
-    "HFTrendingScout",
+    "GithubNewScout",
+    "GithubSweepScout",
     "HNFirehoseScout",
+    "KnownProjectsScout",
     "MCPRegistriesScout",
     "PackageSearchScout",
     "Scout",

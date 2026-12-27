@@ -50,7 +50,7 @@ def _pypi_links(data: dict[str, Any]) -> str:
     return " ".join(str(u) for u in [*urls, info.get("home_page")] if u)
 
 
-async def _current_name(http: httpx.AsyncClient, repo: str) -> str | None:
+async def current_name(http: httpx.AsyncClient, repo: str) -> str | None:
     """Where GitHub sends ``repo`` today; renamed repos redirect.
 
     A deleted repo has no other name, so it keeps its own. None means
@@ -108,10 +108,10 @@ async def package_belongs_to(
     if any(x.split("/")[0] == want.split("/")[0] for x in linked):
         return True
     # Either side may use a name from before a rename or transfer.
-    now = await _current_name(http, repo)
+    now = await current_name(http, repo)
     unanswered = now is None
     for x in linked:
-        other = await _current_name(http, x)
+        other = await current_name(http, x)
         if other is None:
             unanswered = True
         elif other == now:

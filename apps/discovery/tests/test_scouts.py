@@ -15,9 +15,9 @@ import httpx
 import pytest
 from discovery.config import Settings
 from discovery.enums import DiscoverySource
+from discovery.scouts import github_search
 from discovery.scouts.arxiv_scout import ArxivScout
-from discovery.scouts.github_search import GithubSearchScout
-from discovery.scouts.hf_trending import HFTrendingScout
+from discovery.scouts.github_search import GithubNewScout, GithubSweepScout
 from discovery.scouts.hn_firehose import HNFirehoseScout
 from discovery.scouts.mcp_registries import MCPRegistriesScout
 from discovery.scouts.package_search import PackageSearchScout
@@ -43,111 +43,67 @@ async def _collect(scout) -> list:
 # ---------------------------------------------------------------- github
 
 
-async def test_github_search_yields_candidates_for_repo_search():
-    settings = Settings(github_token=None, max_candidates_per_run=10)
+def _repo(name: str, stars: int, **more) -> dict:
+    return {"full_name": name, "name": name.split("/")[1], "stargazers_count": stars,
+            "description": "An AI agent", "topics": ["ai-agent"],
+            "license": {"spdx_id": "MIT"}, **more}
+
+
+async def test_sweep_walks_past_githubs_thousand_result_limit(monkeypatch):
+    """Every project is read, however many there are."""
+    monkeypatch.setattr(github_search, "SWEEPS", [("agent in:name", 500)])
+    monkeypatch.setattr(GithubSweepScout, "pause", 0.0)
+    # 2,350 projects; 300 of them share one star count across a boundary.
+    counts = [10_000 - n for n in range(900)] + [9_050] * 300 + [9_000 - n for n in range(1150)]
+    repos = [_repo(f"o/r{n}", s) for n, s in enumerate(sorted(counts, reverse=True))]
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if "/search/repositories" in request.url.path:
-            return httpx.Response(
-                200,
-                json={
-                    "items": [
-                        {
-                            "full_name": "anthropics/agent-toolkit",
-                            "name": "agent-toolkit",
-                            "description": "An AI agent toolkit",
-                            "html_url": "https://github.com/anthropics/agent-toolkit",
-                            "stargazers_count": 1234,
-                            "forks_count": 56,
-                            "topics": ["ai-agent", "llm"],
-                            "language": "Python",
-                            "license": {"spdx_id": "MIT"},
-                            "pushed_at": "2026-04-30T00:00:00Z",
-                            "created_at": "2026-01-01T00:00:00Z",
-                        }
-                    ]
-                },
-            )
-        if "/search/code" in request.url.path:
-            return httpx.Response(
-                200,
-                json={
-                    "items": [
-                        {
-                            "repository": {
-                                "full_name": "user/cool-agent",
-                                "name": "cool-agent",
-                                "description": "Uses langchain",
-                                "html_url": "https://github.com/user/cool-agent",
-                            }
-                        }
-                    ]
-                },
-            )
-        return httpx.Response(404)
+        q, page = request.url.params["q"], int(request.url.params["page"])
+        assert page <= 10
+        stars = q.split("stars:")[1]
+        low, high = (stars[2:], 10**9) if stars[0] == ">" else stars.split("..")
+        hits = [r for r in repos if int(low) <= r["stargazers_count"] <= int(high)]
+        return httpx.Response(200, json={"items": hits[(page - 1) * 100 : page * 100]})
 
-    scout = GithubSearchScout(settings, http=_client(handler))
+    scout = GithubSweepScout(Settings(), http=_client(handler))
     cands = await _collect(scout)
     await scout.aclose()
+    assert {c.source_id for c in cands} == {r["full_name"] for r in repos}
+    assert cands[0].raw_payload["license"] == "MIT"
+    assert "archived" in cands[0].raw_payload  # the judge needs it
 
-    assert any(c.source_id == "anthropics/agent-toolkit" for c in cands)
-    assert any(c.source_id == "user/cool-agent" for c in cands)
-    assert all(c.source == DiscoverySource.GITHUB for c in cands)
 
-
-async def test_github_search_soft_fails_on_rate_limit():
-    settings = Settings()
+async def test_search_waits_out_a_rate_limit_and_a_dropped_connection(monkeypatch):
+    monkeypatch.setattr(github_search, "NEW", [("agent", 7, 10)])
+    monkeypatch.setattr(GithubNewScout, "pause", 0.0)
+    calls = 0
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            403,
-            json={"message": "API rate limit exceeded"},
-            text="API rate limit exceeded",
-        )
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(403, json={"message": "API rate limit exceeded"})
+        if calls == 2:
+            raise httpx.ReadTimeout("slow")
+        return httpx.Response(200, json={"items": [_repo("a/b", 20)]})
 
-    scout = GithubSearchScout(settings, http=_client(handler))
-    cands = await _collect(scout)
+    scout = GithubNewScout(Settings(), http=_client(handler))
+    assert [c.source_id for c in await _collect(scout)] == ["a/b"]
     await scout.aclose()
-    # Soft fail returns no candidates but does not raise.
-    assert cands == []
 
 
-# ---------------------------------------------------------------- hf
-
-
-async def test_hf_trending_filters_to_agent_tags():
-    settings = Settings()
+async def test_a_failed_search_keeps_what_was_found(monkeypatch):
+    monkeypatch.setattr(github_search, "SWEEPS", [("agent", 500)])
+    monkeypatch.setattr(GithubSweepScout, "pause", 0.0)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
-            200,
-            json=[
-                {
-                    "id": "anthropic/claude-agents",
-                    "tags": ["agents", "tool-use"],
-                    "downloads": 5000,
-                    "likes": 100,
-                    "trendingScore": 99,
-                    "lastModified": "2026-04-30T00:00:00Z",
-                },
-                {
-                    "id": "some/random-model",
-                    "tags": ["text-classification"],
-                    "downloads": 100,
-                },
-            ],
-        )
+        if request.url.params["page"] == "1":
+            return httpx.Response(200, json={"items": [_repo(f"o/r{n}", 900) for n in range(100)]})
+        return httpx.Response(500)
 
-    scout = HFTrendingScout(settings, http=_client(handler))
-    cands = await _collect(scout)
+    scout = GithubSweepScout(Settings(), http=_client(handler))
+    assert [len(b) async for b in scout.batches(size=40)] == [40, 40, 20]
     await scout.aclose()
-
-    sids = {c.source_id for c in cands}
-    # The agent-tagged model is yielded for both the model and space endpoints.
-    assert "model:anthropic/claude-agents" in sids
-    assert "space:anthropic/claude-agents" in sids
-    # The non-agent model is filtered out.
-    assert all("random-model" not in s for s in sids)
 
 
 # --------------------------------------------------------------- mcp
@@ -163,12 +119,18 @@ async def test_mcp_registries_yields_from_both_official_and_glama():
                 json={
                     "servers": [
                         {
-                            "name": "filesystem",
-                            "description": "MCP filesystem server",
-                            "repository": "https://github.com/modelcontextprotocol/servers",
+                            "server": {
+                                "name": "io.github.x/filesystem",
+                                "description": "MCP filesystem server",
+                                "repository": {
+                                    "url": "https://github.com/modelcontextprotocol/servers.git",
+                                    "source": "github",
+                                },
+                            },
+                            "_meta": {},
                         }
                     ],
-                    "metadata": {"next_cursor": None},
+                    "metadata": {"nextCursor": None},
                 },
             )
         if "glama.ai" in request.url.host:
@@ -192,7 +154,9 @@ async def test_mcp_registries_yields_from_both_official_and_glama():
     await scout.aclose()
 
     sids = {c.source_id for c in cands}
-    assert "official:filesystem" in sids
+    assert "official:io.github.x/filesystem" in sids
+    official = next(c for c in cands if c.source_id.startswith("official:"))
+    assert official.raw_payload["github_repo"] == "modelcontextprotocol/servers"
     assert "glama:github-server" in sids
 
 
@@ -322,28 +286,16 @@ async def test_package_search_npm_and_pypi():
 # ---------------------------------------------------------------- payload
 
 
-async def test_candidate_payload_is_json_serializable():
+async def test_candidate_payload_is_json_serializable(monkeypatch):
     """Payloads round-trip through JSON because base.py stores them as JSONB."""
-    settings = Settings()
+    monkeypatch.setattr(GithubNewScout, "pause", 0.0)
 
     def handler(request: httpx.Request) -> httpx.Response:
-        if "/search/repositories" in request.url.path:
-            return httpx.Response(
-                200,
-                json={
-                    "items": [
-                        {
-                            "full_name": "x/y",
-                            "stargazers_count": 1,
-                            "topics": ["a"],
-                        }
-                    ]
-                },
-            )
-        return httpx.Response(200, json={"items": []})
+        return httpx.Response(200, json={"items": [_repo("x/y", 50)]})
 
-    scout = GithubSearchScout(settings, http=_client(handler))
+    scout = GithubNewScout(Settings(), http=_client(handler))
     cands = await _collect(scout)
     await scout.aclose()
+    assert cands
     for c in cands:
         json.dumps(c.raw_payload)  # would raise on a non-serializable type
