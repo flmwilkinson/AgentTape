@@ -1,15 +1,36 @@
 # Next steps for Fran
 
 What's left that only you can do (accounts, decisions), as of
-23 December 2026. Start at section 1: the server needs one more deploy.
+27 December 2026. Start with "Before 1 January".
 
 | # | What | Where | Time | Status |
 |---|---|---|---|---|
-| 1 | Deploy the server and clean the listings | Contabo, over SSH | 30 min, mostly waiting | **To do.** Fixes wrong rankings and slow loading |
+| 0 | Stop the old server code | Server, or your host's website | 2 min | **Before 1 January** |
+| 1 | Set Neon's limits, deploy, clean the listings | Neon, then the server | 45 min, mostly waiting | **To do.** Cuts the Neon bill, fixes wrong rankings |
 | 2 | AdSense: wait, then reapply | AdSense dashboard | 5 min, from mid-January | Waiting (rejected 8 Dec) |
 | 3 | Search Console and Bing | Google / Bing webmaster sites | 15 min | To do |
 | 4 | Build traffic and publish | Anywhere | Ongoing | To do |
 | 5 | Decisions for Claude | Reply in a session | 2 min | See the open boxes |
+
+---
+
+## Before 1 January: stop the old code
+
+Neon's $5 limit resets on 1 January. The code on the server now would
+use it up again in about a day: in December it cost over $100. Stop it
+first, in one of two ways:
+
+- [ ] From a laptop:
+
+      cd /opt/agenttape
+      docker compose -f infra/cloud/docker-compose.cloud.yml stop
+
+- [ ] Or from a phone: log in to the company that hosts the server and
+      switch the server off.
+
+The site keeps showing its last saved pages while the server is off.
+While you're in there, note what the server costs a month. Nobody has
+checked this yet, and it counts towards the £10.
 
 ---
 
@@ -22,14 +43,31 @@ started on 21 Dec, so the movers list has filled up with other
 ordinary-word names (assay, Maestro, SAGE, Trading). Do this before any
 Hacker News post.
 
-- [ ] Get the ranking update onto `main`: tell Claude to merge
-      `ccr-59df72da-f2y4os`. Do it just before you deploy, because the website
-      updates itself on merge and its methodology page describes the new rules.
+- [ ] In the Neon console, set the compute size to 0.25 CU for both the
+      minimum and the maximum, check that scale to zero is on, and set the
+      spending limit to $8. Do this before starting the server. Why:
+      `infra/cloud/README.md`, "Updates and cost".
 - [ ] Create a key at https://openrouter.ai/keys (no credit needed) and add
       `OPENROUTER_API_KEY=...` to `/opt/agenttape/.env`. Without it both
       traffic signals skip, and old traffic readings stop counting after
       14 days.
-- [ ] Deploy (commands below).
+- [ ] Deploy the branch to the server first:
+
+      ssh deploy@5.189.139.144
+      cd /opt/agenttape
+      git fetch origin
+      git checkout ccr-59df72da-f2y4os && git pull
+      docker compose -f infra/cloud/docker-compose.cloud.yml up -d --build --remove-orphans
+
+- [ ] Wait until `curl -s https://api.agenttape.com/status` shows an
+      `updated_at` time. The first copy of the site takes a few minutes.
+- [ ] Then tell Claude to merge `ccr-59df72da-f2y4os` into `main`. The
+      website rebuilds on merge and needs a working server, or it could
+      replace good pages with empty ones. Afterwards, on the server:
+      `git checkout main && git pull`.
+- [ ] The next day, look at the compute use in Neon. It should be about
+      1.7 CU-hours a day ($0.18). Over 3 means something is wrong: tell
+      Claude.
 - [ ] Preview the clean-up. It writes nothing:
 
       docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.clean_listings
@@ -53,8 +91,10 @@ Hacker News post.
 in the top 20, and most models move by less than a point. o3 and Perplexity
 Sonar fall by about 7.
 
-The same deploy makes agent pages load faster: five API calls no longer
-rank every agent first.
+**What changes in how it runs:** every score is recalculated every 15
+minutes in the day (UTC) and hourly overnight, and visitors read a saved
+copy instead of querying the database. If the month's spending runs ahead
+of $6, updates slow down by themselves.
 
 ### Previous deploy, 20 Dec
 
@@ -190,6 +230,10 @@ This is what Google means by "user interest" and "consistent presence".
 
 Reply "yes" or "no" to any of these in a session and Claude will do it.
 
+- [ ] **Vercel plan:** if the site is on the free Hobby plan, its terms
+      allow non-commercial use only. Showing ads needs Pro, at $20 a month,
+      which is over the £5 to £10 budget by itself. Decide before
+      reapplying to AdSense.
 - [x] **Remove the mypy / OpenTelemetry article.** Done 20 Dec: moved
       off the site to `docs/articles/`.
 - [x] **Hide jailbreak-tool pages from Google.** Done 20 Dec: AI

@@ -1,13 +1,13 @@
-"""Tier registry — which ingestor classes belong to which tier.
+"""Tier registry: how often each source is collected.
 
-The tier intervals come from settings so tests can crank them down.
-Spec'd cadences:
+Collecting doesn't touch the database (``ingestion.buffer``), so these
+intervals are set by what each source allows, not by what storing costs.
+How often the site changes is ``Settings.update_minutes_day``.
 
-    fast    every 5–15 min
-    medium  every 1–6 hours
-    slow    daily
-
-We pick fast=5min, medium=60min, slow=24h as the sane defaults.
+    fast      15 min   a handful of requests covers every agent
+    mentions  30 min   one search per agent, near the source's hourly limit
+    medium    hourly   one or more requests per agent
+    slow      daily    sources that publish daily or are slow to read
 """
 from __future__ import annotations
 
@@ -56,13 +56,19 @@ from ingestion.sources import (
 
 FAST: list[type[Ingestor]] = [
     GithubStarsIngestor,
-    HNMentions7dIngestor,
+    GithubForksIngestor,
     HFTrendingRankIngestor,
-    BlueskyMentions7dIngestor,
+    # Blended $/M price for every OpenRouter model, the Efficiency
+    # pillar's cost input. One public request.
+    OpenRouterPricingIngestor,
 ]
 
+# Algolia allows 10,000 requests an hour from one address and this makes
+# one per agent, so 30 minutes is the floor up to 5,000 agents.
+MENTIONS: list[type[Ingestor]] = [HNMentions7dIngestor]
+
 MEDIUM: list[type[Ingestor]] = [
-    GithubForksIngestor,
+    BlueskyMentions7dIngestor,
     GithubContributorsIngestor,
     GithubCommits7dIngestor,
     HFLikesIngestor,
@@ -87,9 +93,6 @@ MEDIUM: list[type[Ingestor]] = [
     GithubReleases90dIngestor,
     GithubIssueCloseRate30dIngestor,
     DiscordMembersIngestor,
-    # Blended $/M price for every OpenRouter model — the Efficiency
-    # pillar's cost input. One public request per tick.
-    OpenRouterPricingIngestor,
 ]
 
 SLOW: list[type[Ingestor]] = [
@@ -135,12 +138,14 @@ SLOW: list[type[Ingestor]] = [
 
 class TierName:
     FAST: ClassVar[str] = "fast"
+    MENTIONS: ClassVar[str] = "mentions"
     MEDIUM: ClassVar[str] = "medium"
     SLOW: ClassVar[str] = "slow"
 
 
 TIERS: dict[str, list[type[Ingestor]]] = {
     TierName.FAST: FAST,
+    TierName.MENTIONS: MENTIONS,
     TierName.MEDIUM: MEDIUM,
     TierName.SLOW: SLOW,
 }

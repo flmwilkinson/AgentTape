@@ -15,7 +15,7 @@ import logging
 import sys
 
 from ingestion.config import get_settings
-from ingestion.scheduler import run_tier
+from ingestion.scheduler import collect
 from ingestion.telemetry import init as init_telemetry
 from ingestion.tiers import SLOW, TierName
 
@@ -26,7 +26,7 @@ log = logging.getLogger(__name__)
 async def main() -> int:
     settings = get_settings()
     log.info("slow-tier one-shot starting; %d ingestors", len(SLOW))
-    result = await run_tier(settings, TierName.SLOW, SLOW)
+    result = await collect(settings, TierName.SLOW)
     log.info("slow-tier one-shot finished: %s", result)
     return 0
 

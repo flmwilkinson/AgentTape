@@ -19,6 +19,8 @@ dependencies = [
     "redis[hiredis]>=5.2.0",
     "httpx>=0.27.0",
     "slowapi>=0.1.9",
+    # Vibe search and similar agents, from the saved copy.
+    "numpy>=2.0",
     # OpenTelemetry — gracefully no-op when OTEL_EXPORTER_OTLP_ENDPOINT
     # is unset, so local dev pays nothing for these.
     "opentelemetry-sdk>=1.27.0",

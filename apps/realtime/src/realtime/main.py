@@ -27,12 +27,10 @@ from typing import Any
 import redis.asyncio as redis_async
 from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
-from sqlalchemy import text
 from sse_starlette.sse import EventSourceResponse
 
 from realtime import snapshots
 from realtime.connection import Connection
-from realtime.db import session_factory
 from realtime.limits import WSLimitExceeded, connection_count, reserve
 from realtime.telemetry import init as init_telemetry
 
@@ -73,38 +71,19 @@ async def health() -> dict[str, str]:
 
 
 @app.get("/ready", tags=["meta"])
-async def ready() -> dict[str, Any]:
-    checks: dict[str, Any] = {"db": False, "redis": False}
-    db_err = redis_err = None
-    try:
-        async with session_factory()() as session:
-            await session.execute(text("SELECT 1"))
-        checks["db"] = True
-    except Exception as e:  # noqa: BLE001
-        db_err = str(e)
-    try:
-        client = redis_async.from_url(
-            os.environ.get("REDIS_URL", "redis://redis:6379/0"),
-            decode_responses=True,
-            socket_connect_timeout=2,
-            socket_timeout=2,
-        )
-        await client.ping()
-        await client.aclose()
-        checks["redis"] = True
-    except Exception as e:  # noqa: BLE001
-        redis_err = str(e)
-    if all(checks.values()):
-        return {"status": "ready", **checks}
-    raise HTTPException(
-        status_code=503,
-        detail={
-            "status": "not_ready",
-            **checks,
-            "db_error": db_err,
-            "redis_error": redis_err,
-        },
+async def ready() -> dict[str, str]:
+    client = redis_async.from_url(
+        os.environ.get("REDIS_URL", "redis://redis:6379/0"),
+        socket_connect_timeout=2,
+        socket_timeout=2,
     )
+    try:
+        await client.ping()
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"redis: {e}") from e
+    finally:
+        await client.aclose()
+    return {"status": "ready"}
 
 
 # ---------------------------------------------------------------- ws
@@ -144,8 +123,7 @@ async def ws_ticker(websocket: WebSocket) -> None:
     conn = Connection(["events.global"])
     await conn.start()
     try:
-        async with session_factory()() as session:
-            await websocket.send_json(await snapshots.ticker_snapshot(session))
+        await websocket.send_json(await snapshots.ticker_snapshot())
         await _forward_ws(conn, websocket)
     except WebSocketDisconnect:
         return
@@ -157,8 +135,7 @@ async def ws_ticker(websocket: WebSocket) -> None:
 @app.websocket("/ws/agent/{slug}")
 async def ws_agent(websocket: WebSocket, slug: str) -> None:
     await websocket.accept()
-    async with session_factory()() as session:
-        snap = await snapshots.agent_snapshot(session, slug)
+    snap = await snapshots.agent_snapshot(slug)
     if snap is None:
         await websocket.close(code=4404, reason="agent not found")
         return
@@ -181,8 +158,7 @@ async def ws_agent(websocket: WebSocket, slug: str) -> None:
 @app.websocket("/ws/index/{slug}")
 async def ws_index(websocket: WebSocket, slug: str) -> None:
     await websocket.accept()
-    async with session_factory()() as session:
-        snap = await snapshots.index_snapshot(session, slug)
+    snap = await snapshots.index_snapshot(slug)
     if snap is None:
         await websocket.close(code=4404, reason="index not found")
         return
@@ -235,8 +211,7 @@ async def ws_watchlist(websocket: WebSocket) -> None:
     conn = Connection(channels)
     await conn.start()
     try:
-        async with session_factory()() as session:
-            await websocket.send_json(await snapshots.watchlist_snapshot(session, slugs))
+        await websocket.send_json(await snapshots.watchlist_snapshot(slugs))
         await _forward_ws(conn, websocket)
     except WebSocketDisconnect:
         return
@@ -262,11 +237,10 @@ async def sse_ticker() -> EventSourceResponse:
 
     async def gen() -> AsyncIterator[dict[str, Any]]:
         try:
-            async with session_factory()() as session:
-                yield {
-                    "event": "snapshot",
-                    "data": json.dumps(await snapshots.ticker_snapshot(session)),
-                }
+            yield {
+                "event": "snapshot",
+                "data": json.dumps(await snapshots.ticker_snapshot()),
+            }
             async for frame in conn.messages():
                 yield _to_sse(frame)
         finally:
@@ -277,8 +251,7 @@ async def sse_ticker() -> EventSourceResponse:
 
 @app.get("/sse/agent/{slug}", tags=["sse"])
 async def sse_agent(slug: str) -> EventSourceResponse:
-    async with session_factory()() as session:
-        snap = await snapshots.agent_snapshot(session, slug)
+    snap = await snapshots.agent_snapshot(slug)
     if snap is None:
         raise HTTPException(status_code=404, detail=f"agent {slug!r} not found")
 
@@ -298,8 +271,7 @@ async def sse_agent(slug: str) -> EventSourceResponse:
 
 @app.get("/sse/index/{slug}", tags=["sse"])
 async def sse_index(slug: str) -> EventSourceResponse:
-    async with session_factory()() as session:
-        snap = await snapshots.index_snapshot(session, slug)
+    snap = await snapshots.index_snapshot(slug)
     if snap is None:
         raise HTTPException(status_code=404, detail=f"index {slug!r} not found")
 
@@ -325,13 +297,10 @@ async def sse_watchlist(slug: list[str] = Query(..., min_length=1)) -> EventSour
 
     async def gen() -> AsyncIterator[dict[str, Any]]:
         try:
-            async with session_factory()() as session:
-                yield {
-                    "event": "snapshot",
-                    "data": json.dumps(
-                        await snapshots.watchlist_snapshot(session, slug)
-                    ),
-                }
+            yield {
+                "event": "snapshot",
+                "data": json.dumps(await snapshots.watchlist_snapshot(slug)),
+            }
             async for frame in conn.messages():
                 yield _to_sse(frame)
         finally:

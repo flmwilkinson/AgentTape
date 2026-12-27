@@ -13,18 +13,34 @@ deliberately a no-op so nobody gets in the habit of hand-feeding it.
 
 ## Three ingestion tiers
 
-Once an agent is admitted, signals refresh on a tiered cadence to balance
-freshness against rate limits:
+Once an agent is admitted, `ingestion` collects its signals in tiers, each
+as often as the source allows (`apps/ingestion/src/ingestion/tiers.py`):
 
-- **fast (~30s)** — mention velocity (HN, X, Discord), live download
-  counters, trending API hits. Drives the "ticker" feel.
-- **medium (~5–15min)** — GitHub stars/forks/issues, Hugging Face
-  downloads, npm/PyPI weekly counts. Most index movement comes from here.
-- **slow (~6–24h)** — benchmark scores, release notes, dependency graph,
-  README diffs. Heavy queries, only worth running periodically.
+- **fast (15 min):** GitHub stars and forks, Hugging Face trending, model
+  prices.
+- **mentions (30 min):** Hacker News.
+- **medium (1 h):** package downloads, issues, Bluesky and the rest.
+- **slow (daily):** benchmarks, token traffic, search trends.
 
-Each tier is its own scheduler inside `ingestion`, so a slow benchmark
-refresh can never starve the fast tape.
+Each tier is its own scheduler, so a slow benchmark refresh can't hold up
+the others. Readings wait in Redis.
+
+## One update at a time
+
+The database (Neon) is billed for the time it is awake, and one query
+keeps it awake for five minutes. So all database work happens in one short
+burst, every 15 minutes in the day and hourly overnight (UTC):
+
+1. `ingestion` writes the waiting readings.
+2. `scoring` recalculates every score and index.
+3. `discovery` stores what its scouts found and admits new agents.
+4. `api` saves a copy of everything the site shows, in memory and in Redis.
+
+Each service starts when it sees that the one before has finished
+(`cycle:*` keys in Redis). Web pages, the public API, search and live
+connections are all served from the saved copy. The schedule, the monthly
+budget and the Neon settings are described in `infra/cloud/README.md`,
+"Updates and cost".
 
 ## Redis pub/sub fan-out
 

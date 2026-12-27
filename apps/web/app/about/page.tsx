@@ -1,3 +1,4 @@
+import { UpdateStatus } from "@/components/update-status";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { api } from "@/lib/api-client";
@@ -190,7 +191,7 @@ export default async function AboutPage() {
           <UseCase
             title="Track newly-released agents and models"
             href="/new"
-            body="The discovery feed surfaces new admissions in real time, the day they're noticed by GitHub, npm, Hugging Face or OpenRouter. See what's new before everyone else has heard of it."
+            body="The discovery feed lists new arrivals the day they're noticed by GitHub, npm, Hugging Face or OpenRouter. See what's new before everyone else has heard of it."
           />
         </div>
       </section>
@@ -200,7 +201,7 @@ export default async function AboutPage() {
           Top of the board today
         </h2>
         <p className="mt-2 text-sm text-muted-foreground">
-          Updated every few minutes.
+          <UpdateStatus />
         </p>
         <ul className="mt-4 divide-y divide-border rounded-md border border-border bg-card">
           {top.items.slice(0, 8).map((a, i) => (

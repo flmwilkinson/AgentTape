@@ -59,7 +59,7 @@ const SECTORS: SectorDef[] = [
     h1: "The 25 best AI coding agents, ranked live.",
     noun: "AI coding agents",
     description:
-      "The best AI coding agents right now, ranked by AgentScore from public adoption, community, quality and momentum signals. Open-source and commercial. Updated hourly.",
+      "The best AI coding agents right now, ranked by AgentScore from public adoption, community, quality and momentum signals. Open-source and commercial. Updated through the day.",
     intro:
       "AI coding agents go beyond autocomplete: they plan a change, edit several files, run commands and tests, and iterate on failures. This is a live ranking of the coding agents with the strongest public signals, ordered by AgentScore, with each one's 24-hour move.",
     faqs: [
@@ -149,7 +149,7 @@ const SECTORS: SectorDef[] = [
     h1: "The 50 best open-source AI agents, ranked live.",
     noun: "open-source AI agents",
     description:
-      "The best open-source AI agents right now: MIT, Apache, BSD, GPL and other OSI-licensed agents you can self-host and fork. Ranked live by AgentScore, updated hourly.",
+      "The best open-source AI agents right now: MIT, Apache, BSD, GPL and other OSI-licensed agents you can self-host and fork. Ranked live by AgentScore, updated through the day.",
     intro:
       "Every agent here has an OSI-approved license (MIT, Apache 2.0, BSD, MPL, GPL or AGPL), so you can read the code, self-host it and fork it. This is the live ranking of the open-source agents with the strongest adoption, community, quality and momentum signals.",
     faqs: [

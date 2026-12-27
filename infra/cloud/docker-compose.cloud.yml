@@ -2,8 +2,8 @@
 #
 # Self-contained (does NOT layer onto infra/docker-compose.yml). Postgres
 # is intentionally absent — Neon hosts it off-box, accessed via
-# DATABASE_URL. Redis still runs here because it's ephemeral pubsub
-# plumbing where the few-millisecond local-host latency matters.
+# DATABASE_URL. Redis runs here and holds what visitors read: the saved
+# copy of the site, rebuilt after each update.
 #
 # Usage:
 #   cd /opt/agenttape
@@ -16,11 +16,16 @@
 
 services:
   # --------------------------------------------------------------- redis
-  # Pubsub bus. Ephemeral — no volume, no backups. If it restarts, the
-  # next signal write within 5 minutes refills any state we'd cared about.
+  # The saved copy of the site, readings waiting for the next database
+  # update, and the live event stream. On a volume, so a restart serves
+  # the last copy at once instead of querying the database. Losing it is
+  # harmless: the API rebuilds the copy from Neon when it starts.
   redis:
     image: redis:7-alpine
+    command: ["redis-server", "--save", "300", "1"]
     restart: unless-stopped
+    volumes:
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -80,16 +85,14 @@ services:
       dockerfile: Dockerfile
     env_file: ../../.env
     environment:
-      # DATABASE_URL comes from .env via env_file. Don't restate it
-      # here as ${DATABASE_URL} — that does host-shell substitution
-      # at compose-parse time, which would override env_file with an
-      # empty value when the shell doesn't have it exported.
       REDIS_URL: redis://redis:6379/0
+      # First frames come from the API's saved copy, not the database.
+      API_URL: http://api:8001
     expose:
       - "8002"
     depends_on:
       redis: { condition: service_healthy }
-      migrate: { condition: service_completed_successfully }
+      api: { condition: service_healthy }
     restart: unless-stopped
     init: true
 
@@ -114,7 +117,8 @@ services:
     init: true
 
   # --------------------------------------------------------------- ingestion
-  # APScheduler runs FAST (5 min) and MEDIUM (1 h) tiers in-process.
+  # Collects all day into Redis (FAST 15 min, MENTIONS 30 min, MEDIUM
+  # 1 h) and decides when the database is woken: ingestion/update.py.
   # SLOW tier is invoked once a day by the host's systemd timer (see
   # cloud-init.sh) using `docker compose run --rm slow-tier`. APScheduler's
   # misfire-grace lost runs whenever the host slept past the grace
@@ -200,5 +204,6 @@ services:
       - scoring
 
 volumes:
+  redis_data:
   caddy_data:
   caddy_config:

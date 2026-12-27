@@ -107,8 +107,9 @@ async def test_first_reading_writes_signal_no_spike(
     }
     assert await _signals(session, aid, SignalSource.GITHUB_STARS) == [100.0]
     assert await _events(session, aid, "signal_spike") == 0
-    # Publish recorded as initial on the global event channel.
-    payloads = _payloads_for(redis_client, "events.global")
+    # Plain readings go to the agent's own channel only.
+    assert _payloads_for(redis_client, "events.global") == []
+    payloads = _payloads_for(redis_client, f"events.agent.a-{aid.hex[:6]}")
     assert any(p.get("tick") == "initial" for p in payloads)
 
 
@@ -137,7 +138,7 @@ async def test_change_publishes_tick_no_spike(
 
     assert stats["changed"] == 1
     assert stats["spiked"] == 0
-    payloads = _payloads_for(redis_client, "events.global")
+    payloads = _payloads_for(redis_client, f"events.agent.a-{aid.hex[:6]}")
     assert any(p.get("tick") == "change" for p in payloads)
 
 

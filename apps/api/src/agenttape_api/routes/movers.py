@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agenttape_api import queries
+from agenttape_api import queries, saved
 from agenttape_api.deps import get_session
 from agenttape_api.schemas import MoverOut
 
@@ -24,6 +24,15 @@ async def get_movers(
         None, pattern="^(application|foundation_model|framework|mcp_server)$"
     ),
 ) -> list[MoverOut]:
+    if copy := saved.site():
+        found = copy.movers(
+            window=window,
+            limit=limit,
+            capability=capability,
+            deployment=deployment,
+            entity_kind=entity_kind,
+        )
+        return [MoverOut(**r) for r in found]
     rows = await queries.movers(
         session,
         window=window,

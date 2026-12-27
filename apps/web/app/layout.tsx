@@ -54,7 +54,7 @@ export const metadata: Metadata = {
     template: "%s | AgentTape",
   },
   description:
-    "AgentTape is the live ranking of every public AI agent and foundation model. AgentScore tracks adoption, quality, momentum and community in real time, sourced only from public signals. Compare any two side by side. Free to read.",
+    "AgentTape is the live ranking of every public AI agent and foundation model. AgentScore tracks adoption, quality, momentum and community through the day, sourced only from public signals. Compare any two side by side. Free to read.",
   applicationName: "AgentTape",
   keywords: [
     "AI agents",
@@ -75,7 +75,7 @@ export const metadata: Metadata = {
     siteName: "AgentTape",
     title: "AgentTape: Live AI Agent Index",
     description:
-      "Live ranking of every public AI agent and foundation model. Updated hourly from public signals. Free to read, no login.",
+      "Live ranking of every public AI agent and foundation model. Updated through the day from public signals. Free to read, no login.",
     url: "/",
     images: [{ url: "/api/og/index/tape-100", width: 1200, height: 630 }],
   },
@@ -83,7 +83,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: "AgentTape: Live AI Agent Index",
     description:
-      "Live ranking of every public AI agent and foundation model. Updated hourly.",
+      "Live ranking of every public AI agent and foundation model. Updated through the day.",
     images: ["/api/og/index/tape-100"],
   },
   robots: {

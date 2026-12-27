@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agenttape_api import queries
+from agenttape_api import queries, saved
 from agenttape_api.deps import get_session
 
 router = APIRouter(prefix="/tags", tags=["tags"])
@@ -24,5 +24,6 @@ class TagWithCount(BaseModel):
 async def list_tags(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> list[TagWithCount]:
-    rows = await queries.list_tags(session)
+    copy = saved.site()
+    rows = copy.data["tags"] if copy else await queries.list_tags(session)
     return [TagWithCount(**r) for r in rows]

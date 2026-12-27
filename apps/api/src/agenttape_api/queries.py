@@ -18,6 +18,7 @@ AGENT_COLS = (
     "a.id, a.slug, a.name, a.description, a.discovered_via, a.discovered_at, "
     "a.homepage_url, a.github_repo, a.entity_kind"
 )
+PILLARS = ("adoption", "quality", "momentum", "community", "efficiency")
 SCORE_COLS = (
     "cs.agent_score, cs.adoption, cs.quality, cs.momentum, cs.community, "
     "cs.efficiency, cs.manipulation_resistance, cs.computed_at"
@@ -372,17 +373,21 @@ async def compute_retention_badge(
     ).first()
     if row is None:
         return None
+    return retention_badge(
+        row.discovered_at, row.score_now, row.score_at_30d, datetime.now(UTC)
+    )
 
-    discovered_at = row.discovered_at
+
+def retention_badge(
+    discovered_at: datetime | None, now_score: Any, then_score: Any, now: datetime
+) -> dict[str, Any] | None:
     if discovered_at is None:
         return None
-    days_since = (datetime.now(UTC) - discovered_at).days
-    if days_since < 60:
+    days_since = (now - discovered_at).days
+    if days_since < 60 or now_score is None or then_score is None:
         return None
-    if row.score_now is None or row.score_at_30d is None:
-        return None
-    score_now = float(row.score_now)
-    score_at_30d = float(row.score_at_30d)
+    score_now = float(now_score)
+    score_at_30d = float(then_score)
     if score_at_30d <= 0:
         return None
 
@@ -875,12 +880,7 @@ async def movers(
     # climbs 46.5 points to 46.5"), so those first readings are left out.
     sql = f"""
         WITH latest AS (
-            SELECT DISTINCT ON (s.agent_id)
-                s.agent_id,
-                s.agent_score AS now_score,
-                s.computed_at AS now_at
-            FROM scores s
-            ORDER BY s.agent_id, s.computed_at DESC
+            SELECT agent_id, agent_score AS now_score FROM current_scores
         )
         SELECT {AGENT_COLS}, {SCORE_COLS}, {SCORE_24H_COL}, {RANKS_COLS},
                (l.now_score - COALESCE(past.then_score, fallback.then_score)) AS delta,
@@ -1228,7 +1228,7 @@ async def recent_admissions(
         ) s24 ON true
         {RANKS_JOIN}
         WHERE a.eligibility_status = 'admitted'{extra_where}
-        ORDER BY a.discovered_at DESC
+        ORDER BY a.discovered_at DESC, a.slug ASC
         LIMIT :limit
     """
     rows = await session.execute(text(sql), params)

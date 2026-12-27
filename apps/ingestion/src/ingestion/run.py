@@ -25,9 +25,8 @@ from typing import Any
 
 from ingestion.config import get_settings
 from ingestion.db import session_factory
-from ingestion.scheduler import run_tier
 from ingestion.sources.base import load_admitted_agents, open_redis
-from ingestion.tiers import INGESTOR_BY_NAME, TIERS, TierName
+from ingestion.tiers import INGESTOR_BY_NAME, TIERS
 
 logging.basicConfig(
     level=logging.INFO,
@@ -36,56 +35,49 @@ logging.basicConfig(
 log = logging.getLogger("ingestion.run")
 
 
-async def _run_one_source(name: str) -> dict[str, Any]:
+async def _run(names: list[str]) -> dict[str, Any]:
+    """Run sources now and write their readings straight away."""
     settings = get_settings()
-    cls = INGESTOR_BY_NAME[name]
     redis_client = await open_redis(settings)
     try:
         async with session_factory()() as session:
             agents = await load_admitted_agents(session)
-        ing = cls(settings)
-        try:
-            async with session_factory()() as session:
-                stats = await ing.run(session, agents, redis_client)
-            return {"ingestor": name, "agents": len(agents), **stats}
-        finally:
-            await ing.aclose()
+        out: dict[str, Any] = {"agents": len(agents)}
+        for name in names:
+            ing = INGESTOR_BY_NAME[name](settings)
+            try:
+                async with session_factory()() as session:
+                    out[name] = await ing.run(session, agents, redis_client)
+            except Exception:  # noqa: BLE001 — carry on with the others
+                log.exception("ingestor %s failed", name)
+                out[name] = {"error": True}
+            finally:
+                await ing.aclose()
+        return out
     finally:
         await redis_client.aclose()
-
-
-async def _run_one_tier(name: str) -> dict[str, Any]:
-    settings = get_settings()
-    return await run_tier(settings, name, TIERS[name])
-
-
-async def _run_all_tiers() -> dict[str, Any]:
-    settings = get_settings()
-    out = []
-    for tier_name, classes in TIERS.items():
-        out.append(await run_tier(settings, tier_name, classes))
-    return {"tiers": out}
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ingestion.run")
     targets = [
-        TierName.FAST, TierName.MEDIUM, TierName.SLOW, "all",
+        *TIERS, "all",
         *sorted(INGESTOR_BY_NAME),
     ]
     parser.add_argument(
         "target",
         choices=targets,
-        help="tier ('fast'|'medium'|'slow'), 'all', or a source name",
+        help="a tier (fast, mentions, medium, slow), 'all', or a source name",
     )
     args = parser.parse_args(argv)
 
     if args.target == "all":
-        result = asyncio.run(_run_all_tiers())
+        names = sorted(INGESTOR_BY_NAME)
     elif args.target in TIERS:
-        result = asyncio.run(_run_one_tier(args.target))
+        names = [cls.name for cls in TIERS[args.target]]
     else:
-        result = asyncio.run(_run_one_source(args.target))
+        names = [args.target]
+    result = asyncio.run(_run(names))
 
     print(json.dumps(result, indent=2, default=str))
     return 0

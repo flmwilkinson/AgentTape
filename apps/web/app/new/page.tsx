@@ -3,7 +3,7 @@ import { NewListingsFeed } from "@/components/new-listings-feed";
 
 // Server-rendered first paint (see app/trending/page.tsx for why); the
 // WebSocket feed adds later arrivals. Metadata lives in layout.tsx.
-export const revalidate = 120;
+export const revalidate = 300;
 
 export default async function NewPage() {
   let initial: AgentSummary[] | null = null;

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CookieSettingsLink } from "@/components/cookie-settings-link";
+import { UpdateStatus } from "@/components/update-status";
 
 // Global footer. Lives on every page. Carries the discoverability
 // links that don't earn a slot in the desktop nav, plus the
@@ -123,8 +124,11 @@ export function SiteFooter() {
             </div>
             <p className="max-w-xs text-xs text-muted-foreground">
               Live ranking of AI agents and foundation models, updated
-              hourly from public signals. No curated list. Every input
-              published.
+              through the day from public signals. No curated list. Every
+              input published.
+            </p>
+            <p className="text-xs text-muted-foreground">
+              <UpdateStatus />
             </p>
           </div>
 

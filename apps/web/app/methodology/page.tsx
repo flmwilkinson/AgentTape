@@ -156,9 +156,14 @@ export default function MethodologyPage() {
           </table>
         </div>
         <p>
-          Stars, downloads, prices and mentions are collected hourly.
-          Benchmarks, token traffic and trends are collected daily. Scores are
-          recalculated every hour.
+          Every score is recalculated every 15 minutes between 07:00 and 23:00
+          UTC, and every hour overnight. GitHub stars and model prices are
+          collected every 15 minutes, Hacker News mentions every 30, and
+          downloads and Bluesky mentions every hour. Benchmarks and token
+          traffic are collected once a day. Score charts keep at most about
+          one point an hour. If hosting costs run ahead of the month&apos;s
+          budget, updates slow to hourly, or to every three hours, until
+          they&apos;re back on track.
         </p>
 
         <H2 id="missing">When data is missing</H2>

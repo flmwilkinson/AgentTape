@@ -464,7 +464,7 @@ def _composite_value(candidates: list[tuple[UUID, float]]) -> float:
 
 
 async def snapshot_all_indexes(session: AsyncSession) -> dict[str, Any]:
-    """Hourly job — write the live composite value of every index."""
+    """Write the live composite value of every index. Runs at every update."""
     out: list[dict[str, Any]] = []
     now = datetime.now(UTC)
     for d in CATALOG:

@@ -36,7 +36,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ingestion.config import Settings
-from ingestion.enums import SignalSource
+from ingestion.write import insert_events, publish
 
 log = logging.getLogger(__name__)
 
@@ -162,40 +162,106 @@ async def run_integrity_checks(
 ) -> dict[str, int]:
     """Re-evaluate manipulation rules over every admitted agent.
 
-    Cheap to run on every medium-tier tick: each rule is one query to
-    grab the most recent and 24h-ago values from the partitioned
-    ``signals`` table, both of which hit the (agent_id, source,
-    captured_at DESC) index.
+    One query for all of them. It was nine per agent, 30,000 an hour.
     """
     settings = settings or Settings()
     rows = (
         await session.execute(
             text(
                 """
-                SELECT id, entity_kind, manipulation_flags FROM agents
-                WHERE eligibility_status = 'admitted'
+                SELECT a.id, a.slug, a.entity_kind, a.manipulation_flags,
+                       stars.value::float8 AS stars_now,
+                       stars_past.value::float8 AS stars_24h_ago,
+                       contributors.value::float8 AS contributors,
+                       commits.value::float8 AS commits_7d,
+                       hf.value::float8 AS hf_now,
+                       hf_past.value::float8 AS hf_24h_ago,
+                       hn.value::float8 AS hn_now,
+                       hn_past.values AS hn_past
+                FROM agents a
+                LEFT JOIN latest_signals stars
+                    ON stars.agent_id = a.id AND stars.source = 'github_stars'
+                LEFT JOIN latest_signals contributors
+                    ON contributors.agent_id = a.id
+                    AND contributors.source = 'github_contributors'
+                LEFT JOIN latest_signals commits
+                    ON commits.agent_id = a.id AND commits.source = 'github_commits_7d'
+                LEFT JOIN latest_signals hf
+                    ON hf.agent_id = a.id AND hf.source = 'hf_downloads_30d'
+                LEFT JOIN latest_signals hn
+                    ON hn.agent_id = a.id AND hn.source = 'hn_mentions_7d'
+                LEFT JOIN LATERAL (
+                    SELECT value FROM signals
+                    WHERE agent_id = stars.agent_id AND source = 'github_stars'
+                      AND captured_at <= :day_ago
+                    ORDER BY captured_at DESC LIMIT 1
+                ) stars_past ON true
+                LEFT JOIN LATERAL (
+                    SELECT value FROM signals
+                    WHERE agent_id = hf.agent_id AND source = 'hf_downloads_30d'
+                      AND captured_at <= :day_ago
+                    ORDER BY captured_at DESC LIMIT 1
+                ) hf_past ON true
+                LEFT JOIN LATERAL (
+                    SELECT array_agg(p.value::float8 ORDER BY p.captured_at DESC) AS values
+                    FROM (
+                        SELECT value, captured_at FROM signals
+                        WHERE agent_id = hn.agent_id AND source = 'hn_mentions_7d'
+                          AND hn.value > 0
+                        ORDER BY captured_at DESC LIMIT 10
+                    ) p
+                ) hn_past ON true
+                WHERE a.eligibility_status = 'admitted'
                 """
-            )
+            ),
+            {"day_ago": datetime.now(UTC) - timedelta(hours=24)},
         )
     ).all()
 
     now = datetime.now(UTC)
     flagged = 0
-    for agent_id, entity_kind, existing in rows:
-        kind = entity_kind or "application"
-        flags = await _evaluate_for_agent(session, agent_id, settings, entity_kind=kind)
+    updates: list[tuple[UUID, str | None]] = []
+    announcements: list[tuple[str | None, dict[str, Any]]] = []
+    for row in rows:
+        kind = row.entity_kind or "application"
         merged, new_rules = merge_flags(
-            existing,
-            flags,
+            row.manipulation_flags,
+            _evaluate(row, settings, entity_kind=kind),
             entity_kind=kind,
             ttl_days=settings.manipulation_flag_ttl_days,
             now=now,
         )
         if merged:
             flagged += 1
-        if merged != (existing or {}):
-            await _persist_flags(session, redis_client, agent_id, merged, new_rules)
+        if merged != (row.manipulation_flags or {}):
+            # The whole set, so expired and exempt entries disappear.
+            updates.append((row.id, json.dumps(merged) if merged else None))
+        if new_rules:
+            announcements.append(
+                (
+                    row.slug,
+                    {
+                        "kind": "agent_flagged",
+                        "agent_id": str(row.id),
+                        "agent_slug": row.slug,
+                        "flags": {rule: merged[rule] for rule in new_rules},
+                    },
+                )
+            )
+    if updates:
+        await session.execute(
+            text(
+                """
+                UPDATE agents SET manipulation_flags = CAST(t.flags AS jsonb)
+                FROM unnest(CAST(:ids AS uuid[]), CAST(:flags AS text[])) AS t(id, flags)
+                WHERE agents.id = t.id
+                """
+            ),
+            {"ids": [i for i, _ in updates], "flags": [f for _, f in updates]},
+        )
+    await insert_events(session, "agent_flagged", [p for _, p in announcements])
     await session.commit()
+    await publish(redis_client, announcements)
     log.info("integrity: %d agents flagged of %d admitted", flagged, len(rows))
     return {"agents_checked": len(rows), "flagged": flagged}
 
@@ -263,178 +329,40 @@ def _age_days(captured_at: Any, now: datetime) -> float:
     return (now - ts).total_seconds() / 86400
 
 
-async def _evaluate_for_agent(
-    session: AsyncSession,
-    agent_id: UUID,
-    settings: Settings,
-    *,
-    entity_kind: str = "application",
-) -> list[Flag]:
+def _evaluate(row: Any, settings: Settings, *, entity_kind: str) -> list[Flag]:
+    """Every rule against one agent's row from ``run_integrity_checks``."""
     exempt = EXEMPT_RULES.get(entity_kind, frozenset())
-    stars_now = await _latest(session, agent_id, SignalSource.GITHUB_STARS)
-    stars_24h_ago = await _value_at(
-        session, agent_id, SignalSource.GITHUB_STARS, hours=24
-    )
-    contributors = await _latest(session, agent_id, SignalSource.GITHUB_CONTRIBUTORS)
-    commits_7d = await _latest(session, agent_id, SignalSource.GITHUB_COMMITS_7D)
-    hf_now = await _latest(session, agent_id, SignalSource.HF_DOWNLOADS_30D)
-    hf_24h_ago = await _value_at(
-        session, agent_id, SignalSource.HF_DOWNLOADS_30D, hours=24
-    )
-    hn_now: float | None = None
-    hn_recent: list[float] = []
-    if "coordinated_hn_posting" not in exempt:
-        hn_now = await _latest(session, agent_id, SignalSource.HN_MENTIONS_7D)
-        hn_recent = await _recent_values(
-            session, agent_id, SignalSource.HN_MENTIONS_7D, limit=10
+    flags: list[Flag | None] = []
+    if row.stars_now is not None:
+        flags.append(
+            detect_star_spike_without_contrib_diversity(
+                stars_now=row.stars_now,
+                stars_24h_ago=row.stars_24h_ago,
+                contributor_count=row.contributors,
+                settings=settings,
+            )
         )
-
-    flags: list[Flag] = []
-    if stars_now is not None:
-        f1 = detect_star_spike_without_contrib_diversity(
-            stars_now=stars_now,
-            stars_24h_ago=stars_24h_ago,
-            contributor_count=contributors,
-            settings=settings,
+    if row.hf_now is not None:
+        flags.append(
+            detect_hf_surge_without_github(
+                hf_downloads_now=row.hf_now,
+                hf_downloads_24h_ago=row.hf_24h_ago,
+                stars_now=row.stars_now,
+                stars_24h_ago=row.stars_24h_ago,
+                commits_7d=row.commits_7d,
+                settings=settings,
+            )
         )
-        if f1:
-            flags.append(f1)
-    if hf_now is not None:
-        f2 = detect_hf_surge_without_github(
-            hf_downloads_now=hf_now,
-            hf_downloads_24h_ago=hf_24h_ago,
-            stars_now=stars_now,
-            stars_24h_ago=stars_24h_ago,
-            commits_7d=commits_7d,
-            settings=settings,
+    if row.hn_now is not None and "coordinated_hn_posting" not in exempt:
+        # The newest reading may not be in the hourly history yet.
+        recent = list(row.hn_past or [])
+        if not recent or recent[0] != row.hn_now:
+            recent.insert(0, row.hn_now)
+        flags.append(
+            detect_coordinated_hn_posting(
+                hn_mentions_now=row.hn_now,
+                hn_mentions_recent=recent[:10],
+                settings=settings,
+            )
         )
-        if f2:
-            flags.append(f2)
-    if hn_now is not None:
-        f3 = detect_coordinated_hn_posting(
-            hn_mentions_now=hn_now,
-            hn_mentions_recent=hn_recent,
-            settings=settings,
-        )
-        if f3:
-            flags.append(f3)
-    return flags
-
-
-# ---------------------------------------------------------------- queries
-
-
-async def _latest(
-    session: AsyncSession, agent_id: UUID, source: SignalSource
-) -> float | None:
-    r = await session.execute(
-        text(
-            """
-            SELECT value FROM signals
-            WHERE agent_id = :aid AND source = CAST(:src AS signal_source)
-            ORDER BY captured_at DESC
-            LIMIT 1
-            """
-        ),
-        {"aid": agent_id, "src": source.value},
-    )
-    row = r.first()
-    return float(row[0]) if row else None
-
-
-async def _value_at(
-    session: AsyncSession, agent_id: UUID, source: SignalSource, hours: int
-) -> float | None:
-    """Closest reading at-or-before now-hours."""
-    cutoff = datetime.now(UTC) - timedelta(hours=hours)
-    r = await session.execute(
-        text(
-            """
-            SELECT value FROM signals
-            WHERE agent_id = :aid
-              AND source = CAST(:src AS signal_source)
-              AND captured_at <= :cutoff
-            ORDER BY captured_at DESC
-            LIMIT 1
-            """
-        ),
-        {"aid": agent_id, "src": source.value, "cutoff": cutoff},
-    )
-    row = r.first()
-    return float(row[0]) if row else None
-
-
-async def _recent_values(
-    session: AsyncSession,
-    agent_id: UUID,
-    source: SignalSource,
-    *,
-    limit: int,
-) -> list[float]:
-    r = await session.execute(
-        text(
-            """
-            SELECT value FROM signals
-            WHERE agent_id = :aid AND source = CAST(:src AS signal_source)
-            ORDER BY captured_at DESC
-            LIMIT :n
-            """
-        ),
-        {"aid": agent_id, "src": source.value, "n": limit},
-    )
-    return [float(row[0]) for row in r]
-
-
-# ---------------------------------------------------------------- persist
-
-
-async def _persist_flags(
-    session: AsyncSession,
-    redis_client: Any,
-    agent_id: UUID,
-    flag_obj: dict[str, Any],
-    new_rules: list[str],
-) -> None:
-    """Store the merged flag set (the whole set, so expired and exempt
-    entries actually disappear) and announce newly raised rules."""
-    await session.execute(
-        text(
-            """
-            UPDATE agents
-            SET manipulation_flags = CASE
-                WHEN :empty THEN NULL ELSE CAST(:flags AS jsonb) END
-            WHERE id = :id
-            """
-        ),
-        {"id": agent_id, "flags": json.dumps(flag_obj), "empty": not flag_obj},
-    )
-    if not new_rules:
-        return
-    # Look up the agent slug so we can address events.agent.<slug>.
-    slug_row = await session.execute(
-        text("SELECT slug FROM agents WHERE id = :id"), {"id": agent_id}
-    )
-    slug = slug_row.scalar_one_or_none()
-
-    payload = {
-        "kind": "agent_flagged",
-        "agent_id": str(agent_id),
-        "agent_slug": slug,
-        "flags": {rule: flag_obj[rule] for rule in new_rules},
-    }
-    await session.execute(
-        text(
-            """
-            INSERT INTO events (id, kind, agent_id, payload)
-            VALUES (gen_random_uuid(), CAST('agent_flagged' AS event_kind), :id, CAST(:p AS jsonb))
-            """
-        ),
-        {"id": agent_id, "p": json.dumps(payload)},
-    )
-    body = json.dumps(payload)
-    try:
-        await redis_client.publish("events.global", body)
-        if slug:
-            await redis_client.publish(f"events.agent.{slug}", body)
-    except Exception as e:  # noqa: BLE001
-        log.warning("redis publish (flag) failed: %s", e)
+    return [f for f in flags if f]

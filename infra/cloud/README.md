@@ -1,14 +1,14 @@
-# Cloud deploy — Hetzner + Neon + Vercel (~€5/mo)
+# Cloud deploy — Hetzner + Neon + Vercel (~£10/mo)
 
 The minimum viable stack to run AgentTape with your laptop closed.
 
 | Concern                                  | Where                       | Cost     |
 | ---------------------------------------- | --------------------------- | -------- |
 | Backend services + Redis + Caddy ingress | Hetzner CX22 VPS            | ~€5/mo   |
-| Postgres database (with auto-backups)    | Neon Free                   | €0       |
+| Postgres database (with auto-backups)    | Neon Launch                 | ~$6/mo   |
 | Web frontend                             | Vercel (Hobby)              | €0       |
 | Domain                                   | your existing registrar     | ~€1/mo   |
-| **Total**                                |                             | **~€6**  |
+| **Total**                                |                             | **~£10** |
 
 No Doppler, no Backblaze, no UptimeRobot — those are graduations, not
 prerequisites. Add them later when something specific hurts.
@@ -153,8 +153,8 @@ open https://agenttape.com
 ```
 
 If `/healthz` returns OK but `/agents` is empty, that's expected
-until the first ingestion tick (≤5 minutes) and the first scoring run
-(≤5 minutes after that).
+until the first update has finished, a few minutes after the start.
+The API answers 503 until then.
 
 **Close your laptop.** Stack stays up. Welcome to "real" deployment.
 
@@ -186,6 +186,68 @@ sudo systemctl list-timers agenttape-*
 sudo journalctl -u agenttape-slow-tier --since today
 ```
 
+## Updates and cost
+
+Neon charges for the time the database is awake, and it stays awake for
+five minutes after the last query. Everything is arranged around that:
+
+1. Ingestion collects from GitHub, npm, Hacker News and the rest all day
+   and keeps the readings in Redis.
+2. At each update (every 15 minutes from 07:00 to 23:00 UTC, hourly
+   overnight) it writes them in one go, scoring recalculates every score,
+   discovery admits new agents, and the API saves a copy of everything
+   the site shows.
+3. The website, the public API, search and live connections read that
+   copy. Visitors never reach the database.
+
+`apps/ingestion/src/ingestion/update.py` is the clock and
+`apps/api/src/agenttape_api/saved.py` is the copy.
+
+On a 3,900-agent test database an update takes about 90 queries, 2
+seconds of database time and 10 seconds in all. On Neon it will be
+slower. At 72 updates a day, each with 30 to 60 seconds of work and the
+five idle minutes, compute comes to about $5.30 to $5.80 a month at
+$0.106 a CU-hour, before VAT and about $0.25 of storage. These are
+estimates until it has run on Neon for a few days.
+
+**Neon settings this depends on** (console → your project → the branch's
+compute → Edit):
+
+- Compute size: minimum and maximum both **0.25 CU**. With a higher
+  maximum, one heavy query can cost up to 32 times as much.
+- Scale to zero: **on**, after 5 minutes.
+- Spending limit (organization → billing): a little above the budget, for
+  example $8. Projects are suspended when it is reached.
+
+**Settings in `.env`** (all optional):
+
+| Setting | Default | |
+|---|---|---|
+| `UPDATE_MINUTES_DAY` | 15 | Must divide 1,440 evenly |
+| `UPDATE_MINUTES_NIGHT` | 60 | |
+| `UPDATE_DAY_START_HOUR`, `UPDATE_DAY_END_HOUR` | 7, 23 | UTC |
+| `NEON_MONTHLY_BUDGET_USD` | 6 | Compute only. When the month runs ahead of it, updates slow to hourly; when it is used up, to every three hours |
+| `NEON_COMPUTE_UNITS` | 0.25 | Must match the maximum size in Neon |
+
+Updating faster costs more because of the five idle minutes: every 10
+minutes in the day is about $8 a month, and under every five minutes the
+database never sleeps, which is about $19.
+
+Check what an update did, and the seconds the database has been awake
+this month by our own count:
+
+```bash
+curl -s https://api.agenttape.com/status
+docker compose -f infra/cloud/docker-compose.cloud.yml exec redis \
+  redis-cli get neon:awake:$(date -u +%Y-%m)
+```
+
+**What would bring the old bill back:** anything that queries the
+database outside an update. That includes an uptime check on a page that
+queries it, a new scheduled job with its own connection, or a connection
+pool that stays open. The `/healthz`, `/ready` and `/status` pages are
+safe to poll.
+
 ## When to graduate
 
 Add the next thing only when something specifically hurts:
@@ -194,4 +256,4 @@ Add the next thing only when something specifically hurts:
 - **"I lost data once"** → Neon's auto-backups should cover this; if you've outgrown the free tier and don't want their paid backups, switch on Hetzner volume snapshots (€0.50/mo).
 - **"It went down for an hour and I didn't notice"** → UptimeRobot free tier, one HTTP check per `/healthz`.
 - **"VPS RAM is full"** → resize CX22 → CX32 (€10/mo, one-click, no migration).
-- **"500 MB Neon free is full"** → Neon paid (€19/mo for 10 GB), or move Postgres to Hetzner managed.
+- **"The Neon bill is creeping up"** → see Updates and cost above; raise `UPDATE_MINUTES_DAY`.

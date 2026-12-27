@@ -13,8 +13,8 @@ const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://agenttape.com";
 // pick up newly admitted agents until the next deploy.
 export const revalidate = 3600;
 
-// The hourly regeneration pages through ~35 agent-list calls of ~4s
-// each; give it room (60s is within every Vercel plan's limit). If it
+// The hourly regeneration pages through ~35 agent-list calls; give
+// it room (60s is within every Vercel plan's limit). If it
 // still runs out, ISR keeps serving the previous sitemap.
 export const maxDuration = 60;
 
@@ -88,7 +88,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.6,
   });
   // Paged by discovery date, not score. Scores change while we page
-  // (the scorer runs hourly, and since scoring v2 many agents tie), so
+  // (the scorer runs several times an hour, and since scoring v2 many agents tie), so
   // score-ordered offset paging shifted agents across page boundaries
   // and silently skipped some: in Dec 2026 about 90 indexable agents
   // were missing per build. Discovery order only changes when a new

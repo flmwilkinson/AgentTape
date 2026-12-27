@@ -1,5 +1,9 @@
 # Deploying AgentTape
 
+> This describes the first Railway setup. The site now runs as in
+> `infra/cloud/README.md`. Don't add the cron jobs below: each one would
+> keep the database awake.
+
 This is the minimal recipe to get a production AgentTape running. The
 target stack is **Vercel + Railway + Neon + Upstash**, all sharing the
 single GitHub repo. Each Python service is its own Railway service

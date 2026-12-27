@@ -8,7 +8,7 @@ import { formatScore } from "@/lib/format";
 // open source", "what's gaining") is computed from the current members
 // on each render (5-minute ISR); anything it can't points at the live
 // charts and score breakdowns. Facts about scoring must match
-// /methodology (pillar weights, hourly/daily refresh, Monday
+// /methodology (pillar weights, refresh times, Monday
 // rebalance); update both together.
 
 export interface Leaders {
@@ -62,7 +62,7 @@ export const APP_SCORING =
   "AgentScore is a 0–100 composite of four pillars: adoption (40%), community (30%), quality (20%, from benchmarks where they exist) and momentum (10%). Within adoption, package installs carry the most weight (45%), then mentions and news (25%), GitHub stars (20%) and an MCP registry listing (10%). A pillar with no data counts at 0.75 times the median for applications, so a project measured at the median still ranks above one with a gap.";
 
 export const CADENCE =
-  "Most signals (GitHub, package downloads, Hacker News and Bluesky mentions) refresh hourly; benchmarks and slower sources refresh daily. The index membership rebalances every Monday at 03:00 UTC.";
+  "Rankings are usually updated every 15 minutes from 07:00 to 23:00 UTC and every hour overnight. GitHub stars and prices are collected every 15 minutes, Hacker News mentions every 30, package downloads and Bluesky mentions every hour, and benchmarks once a day. The index membership rebalances every Monday at 03:00 UTC.";
 
 function listNames(names: string[]): string {
   if (names.length <= 1) return names.join("");

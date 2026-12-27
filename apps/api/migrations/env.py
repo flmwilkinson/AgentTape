@@ -65,12 +65,13 @@ def _include_object(obj, name, type_, reflected, compare_to):  # type: ignore[no
     """Skip auto-generated DROPs for objects we manage by raw SQL.
 
     These are created explicitly in 0001_initial and live outside SQLAlchemy's
-    metadata view: the current_scores view, signals partitions, the partition
+    metadata view: the current_scores view, the two latest-value tables that
+    triggers maintain (0017), signals partitions, the partition
     helper function, and the Timescale extension hint.
     """
     if type_ == "table" and name and name.startswith("signals_p"):
         return False
-    if type_ == "table" and name == "current_scores":
+    if type_ == "table" and name in {"current_scores", "latest_signals", "latest_scores"}:
         return False
     return True
 

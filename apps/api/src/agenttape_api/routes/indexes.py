@@ -7,7 +7,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agenttape_api import queries
+from agenttape_api import queries, saved
 from agenttape_api.deps import get_session
 from agenttape_api.schemas import (
     IndexDetail,
@@ -23,7 +23,8 @@ router = APIRouter(prefix="/indexes", tags=["indexes"])
 async def list_indexes(
     session: Annotated[AsyncSession, Depends(get_session)],
 ) -> list[IndexSummary]:
-    rows = await queries.list_indexes(session)
+    copy = saved.site()
+    rows = copy.data["indexes"] if copy else await queries.list_indexes(session)
     return [IndexSummary(**r) for r in rows]
 
 
@@ -42,9 +43,10 @@ async def get_all_index_histories(
     round-trip, dictionary keyed by slug for direct lookup on the
     client.
     """
-    grouped = await queries.index_history_all(
-        session, since=_window_to_since(window)
-    )
+    if copy := saved.site():
+        grouped = copy.index_histories(window)
+    else:
+        grouped = await queries.index_history_all(session, since=_window_to_since(window))
     return {
         slug: [IndexSnapshotOut(**r) for r in rows]
         for slug, rows in grouped.items()
@@ -56,6 +58,8 @@ async def get_index(
     session: Annotated[AsyncSession, Depends(get_session)],
     slug: str,
 ) -> IndexDetail:
+    if copy := saved.site():
+        return IndexDetail(**copy.index(slug))
     detail = await queries.get_index_detail(session, slug)
     if detail is None:
         raise HTTPException(status_code=404, detail=f"index {slug!r} not found")
@@ -69,9 +73,12 @@ async def get_index_history(
     window: str = Query("30d", pattern="^(1d|7d|30d|90d|all)$"),
     limit: int = Query(2000, ge=1, le=10_000),
 ) -> list[IndexSnapshotOut]:
-    rows = await queries.index_history(
-        session, slug=slug, since=_window_to_since(window), limit=limit
-    )
+    if copy := saved.site():
+        rows = copy.index_history(slug, window, limit)
+    else:
+        rows = await queries.index_history(
+            session, slug=slug, since=_window_to_since(window), limit=limit
+        )
     return [IndexSnapshotOut(**r) for r in rows]
 
 
@@ -81,7 +88,10 @@ async def get_index_rebalances(
     slug: str,
     limit: int = Query(50, ge=1, le=200),
 ) -> list[RebalanceOut]:
-    rows = await queries.index_rebalances(session, slug=slug, limit=limit)
+    if copy := saved.site():
+        rows = copy.data["rebalances"].get(slug, [])[:limit]
+    else:
+        rows = await queries.index_rebalances(session, slug=slug, limit=limit)
     return [RebalanceOut(**r) for r in rows]
 
 

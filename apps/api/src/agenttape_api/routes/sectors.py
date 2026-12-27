@@ -16,6 +16,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from agenttape_api import saved
 from agenttape_api.deps import get_session
 
 router = APIRouter(prefix="/sectors", tags=["sectors"])
@@ -58,6 +59,8 @@ async def get_sector_history(
     """
     if kind not in {"capability", "deployment", "maturity", "domain", "license"}:
         return []
+    if copy := saved.site():
+        return copy.sector_history(kind=kind, value=value, window=window)
     delta_map = {
         "1d": timedelta(days=1),
         "7d": timedelta(days=7),
@@ -122,6 +125,8 @@ async def get_sectors(
     kind: str = Query("capability", pattern="^(capability|deployment|maturity)$"),
     window: str = Query("7d", pattern="^(1d|7d|30d)$"),
 ) -> list[dict[str, Any]]:
+    if copy := saved.site():
+        return copy.sectors(kind=kind, window=window, verdict=_verdict)
     delta_map = {
         "1d": timedelta(days=1),
         "7d": timedelta(days=7),
@@ -161,7 +166,8 @@ async def get_sectors(
                 AVG(ta.now_score)::float AS avg_now,
                 AVG(ts.then_score)::float AS avg_then
             FROM tag_agents ta
-            LEFT JOIN then_scores ts ON ts.agent_id = ta.agent_id
+            LEFT JOIN then_scores ts
+                ON ts.agent_id = ta.agent_id AND ts.tag_value = ta.tag_value
             GROUP BY ta.tag_value
             HAVING COUNT(DISTINCT ta.agent_id) >= 1
             ORDER BY AVG(ta.now_score) DESC NULLS LAST
@@ -222,6 +228,8 @@ async def get_sectors_top(
     payload is needed downstream the caller can /agents/<slug> for
     the detail.
     """
+    if copy := saved.site():
+        return copy.sectors_top(kind=kind, top=top, entity_kind=entity_kind)
     extra_where = ""
     params: dict[str, Any] = {"kind": kind, "top": top}
     if entity_kind:

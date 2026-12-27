@@ -1,18 +1,20 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager, suppress
 from typing import Any
 
 import redis.asyncio as redis_async
-from fastapi import FastAPI, Request, Response
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
-from sqlalchemy import text
 
+from agenttape_api import saved
 from agenttape_api.db.session import session_factory
 from agenttape_api.rate_limit import limiter, public_rate_limit
 from agenttape_api.routes import ROUTERS
@@ -24,7 +26,23 @@ init_telemetry("agenttape-api")
 
 log = logging.getLogger(__name__)
 
+REDIS_URL = os.environ.get("REDIS_URL", "redis://redis:6379/0")
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # Requests are answered from the saved copy, never from the database.
+    store = redis_async.from_url(REDIS_URL)
+    task = asyncio.create_task(saved.run_forever(store, session_factory()))
+    yield
+    task.cancel()
+    with suppress(asyncio.CancelledError):
+        await task
+    await store.aclose()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="AgentTape API",
     version="0.0.0",
     description=(
@@ -78,42 +96,40 @@ async def health() -> dict[str, str]:
 
 @app.get("/ready", tags=["meta"])
 async def ready() -> dict[str, Any]:
-    """Readiness — Postgres + Redis pings. Returns 503 with detail if either fails."""
-    checks: dict[str, Any] = {"db": False, "redis": False}
-    db_err: str | None = None
-    redis_err: str | None = None
+    """Redis answers and there is a copy of the site to serve.
 
+    Never queries the database: anything that polled this would keep Neon
+    awake, and billed, around the clock.
+    """
+    store = redis_async.from_url(REDIS_URL, socket_connect_timeout=2, socket_timeout=2)
     try:
-        async with session_factory()() as session:
-            await session.execute(text("SELECT 1"))
-        checks["db"] = True
-    except Exception as e:  # noqa: BLE001
-        db_err = str(e)
+        await store.ping()
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"redis: {e}") from e
+    finally:
+        await store.aclose()
+    copy = saved.site()
+    return {"status": "ready", "updated_at": copy.at.isoformat() if copy else None}
 
-    try:
-        client = redis_async.from_url(
-            os.environ.get("REDIS_URL", "redis://redis:6379/0"),
-            decode_responses=True,
-            socket_connect_timeout=2,
-            socket_timeout=2,
-        )
-        # redis-py stubs type ping() as ``Awaitable[bool] | bool`` for both clients.
-        await client.ping()
-        await client.aclose()
-        checks["redis"] = True
-    except Exception as e:  # noqa: BLE001
-        redis_err = str(e)
 
-    if all(checks.values()):
-        return {"status": "ready", **checks}
-    from fastapi import HTTPException
-
-    raise HTTPException(
-        status_code=503,
-        detail={
-            "status": "not_ready",
-            **checks,
-            "db_error": db_err,
-            "redis_error": redis_err,
-        },
+@app.get("/status", tags=["meta"])
+async def status() -> dict[str, Any]:
+    """When the site last changed and when it will next."""
+    copy = saved.site()
+    if copy is None:
+        return {"updated_at": None, "next_update_at": None, "every_minutes": None}
+    store = redis_async.from_url(
+        REDIS_URL, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
     )
+    next_at = minutes = None
+    try:
+        next_at, minutes = await store.get("cycle:next"), await store.get("cycle:minutes")
+    except redis_async.RedisError:
+        log.warning("status: redis didn't answer")
+    finally:
+        await store.aclose()
+    return {
+        "updated_at": copy.at.isoformat(),
+        "next_update_at": next_at,
+        "every_minutes": int(minutes) if minutes else None,
+    }

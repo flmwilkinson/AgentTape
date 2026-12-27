@@ -5,188 +5,127 @@ message so the client doesn't have to round-trip to the REST API to
 populate state. Snapshots are intentionally compact:
 
 - ticker:    last 50 events
-- agent:     header + current_scores envelope
+- agent:     header + score envelope
 - index:     definition + members + composite + last_rebalance_at
-- watchlist: per-slug header + current_scores envelopes
+- watchlist: per-slug header + score envelopes
+
+They come from the API's saved copy of the site. This service has no
+database connection: every browser that connected or reconnected used to
+query Neon, which kept it awake.
 """
 from __future__ import annotations
 
-from datetime import datetime
+import asyncio
+from collections.abc import Sequence
 from typing import Any
+from urllib.parse import quote
 
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
+import httpx
+
+from realtime.config import get_settings
+
+ENVELOPE = (
+    "agent_score",
+    "adoption",
+    "quality",
+    "momentum",
+    "community",
+    "manipulation_resistance",
+    "computed_at",
+)
+MAX_WATCHED = 200
 
 
-def _to_isoz(v: datetime | None) -> str | None:
-    return v.isoformat() if v else None
-
-
-async def ticker_snapshot(session: AsyncSession, *, limit: int = 50) -> dict[str, Any]:
-    rows = await session.execute(
-        text(
-            """
-            SELECT id, kind, agent_id, payload, created_at
-            FROM events
-            ORDER BY created_at DESC LIMIT :n
-            """
-        ),
-        {"n": limit},
+def api_client() -> httpx.AsyncClient:
+    settings = get_settings()
+    return httpx.AsyncClient(
+        base_url=settings.api_url,
+        timeout=5.0,
+        headers={"User-Agent": settings.user_agent},
+        trust_env=False,  # an internal host; never through a proxy
     )
-    events = []
-    for r in rows:
-        events.append(
-            {
-                "id": str(r.id),
-                "kind": r.kind,
-                "agent_id": str(r.agent_id) if r.agent_id else None,
-                "payload": r.payload,
-                "created_at": _to_isoz(r.created_at),
-            }
-        )
+
+
+async def _get(client: httpx.AsyncClient, path: str, **params: Any) -> Any:
+    """The JSON at ``path``, or None if there is no such thing."""
+    response = await client.get(path, params=params)
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    return response.json()
+
+
+async def ticker_snapshot(*, limit: int = 50) -> dict[str, Any]:
+    async with api_client() as client:
+        page = await _get(client, "/events", limit=limit)
+    keys = ("id", "kind", "agent_id", "payload", "created_at")
+    events = [{k: e[k] for k in keys} for e in page["items"]]
     return {"type": "snapshot", "scope": "ticker", "events": events}
 
 
-async def agent_snapshot(session: AsyncSession, slug: str) -> dict[str, Any] | None:
-    row = (
-        await session.execute(
-            text(
-                """
-                SELECT a.id, a.slug, a.name, a.description, a.discovered_at,
-                       cs.agent_score, cs.adoption, cs.quality, cs.momentum,
-                       cs.community, cs.manipulation_resistance, cs.computed_at
-                FROM agents a
-                LEFT JOIN current_scores cs ON cs.agent_id = a.id
-                WHERE a.slug = :slug
-                """
-            ),
-            {"slug": slug},
-        )
-    ).first()
-    if row is None:
+async def agent_snapshot(slug: str) -> dict[str, Any] | None:
+    async with api_client() as client:
+        agent = await _get(client, f"/agents/{_segment(slug)}")
+    if agent is None:
         return None
     return {
         "type": "snapshot",
         "scope": "agent",
-        "agent": {
-            "id": str(row.id),
-            "slug": row.slug,
-            "name": row.name,
-            "description": row.description,
-            "discovered_at": _to_isoz(row.discovered_at),
-        },
-        "score": _envelope(row),
+        "agent": {"id": agent["id"], **_header(agent)},
+        "score": _envelope(agent),
     }
 
 
-async def index_snapshot(session: AsyncSession, slug: str) -> dict[str, Any] | None:
-    row = (
-        await session.execute(
-            text(
-                """
-                SELECT i.id, i.slug, i.name, i.methodology_md,
-                       i.rebalance_frequency,
-                       (SELECT count(*) FROM index_members
-                        WHERE index_id = i.id AND removed_at IS NULL) AS members,
-                       (SELECT composite_value FROM index_snapshots s
-                        WHERE s.index_id = i.id ORDER BY s.captured_at DESC LIMIT 1)
-                            AS composite_value,
-                       (SELECT max(run_at) FROM rebalances WHERE index_id = i.id)
-                            AS last_rebalance_at
-                FROM indexes i WHERE i.slug = :slug
-                """
-            ),
-            {"slug": slug},
-        )
-    ).first()
-    if row is None:
+async def index_snapshot(slug: str) -> dict[str, Any] | None:
+    async with api_client() as client:
+        index = await _get(client, f"/indexes/{_segment(slug)}")
+    if index is None:
         return None
-
-    members_rows = await session.execute(
-        text(
-            """
-            SELECT a.slug, a.name, im.weight, cs.agent_score
-            FROM index_members im
-            JOIN agents a ON a.id = im.agent_id
-            LEFT JOIN current_scores cs ON cs.agent_id = a.id
-            WHERE im.index_id = :iid AND im.removed_at IS NULL
-            ORDER BY cs.agent_score DESC NULLS LAST
-            """
-        ),
-        {"iid": row.id},
+    keys = (
+        "id",
+        "slug",
+        "name",
+        "methodology_md",
+        "rebalance_frequency",
+        "members_count",
+        "composite_value",
+        "last_rebalance_at",
     )
     members = [
         {
-            "slug": m.slug,
-            "name": m.name,
-            "weight": float(m.weight),
-            "agent_score": float(m.agent_score) if m.agent_score is not None else None,
+            "slug": c["agent"]["slug"],
+            "name": c["agent"]["name"],
+            "weight": c["weight"],
+            "agent_score": c["agent"]["score"]["agent_score"],
         }
-        for m in members_rows
+        for c in index["constituents"]
     ]
     return {
         "type": "snapshot",
         "scope": "index",
-        "index": {
-            "id": str(row.id),
-            "slug": row.slug,
-            "name": row.name,
-            "methodology_md": row.methodology_md,
-            "rebalance_frequency": row.rebalance_frequency,
-            "members_count": int(row.members or 0),
-            "composite_value": (
-                float(row.composite_value) if row.composite_value is not None else None
-            ),
-            "last_rebalance_at": _to_isoz(row.last_rebalance_at),
-        },
+        "index": {k: index[k] for k in keys},
         "members": members,
     }
 
 
-async def watchlist_snapshot(
-    session: AsyncSession, slugs: list[str]
-) -> dict[str, Any]:
-    if not slugs:
-        return {"type": "snapshot", "scope": "watchlist", "agents": []}
-    rows = await session.execute(
-        text(
-            """
-            SELECT a.slug, a.name, a.description, a.discovered_at,
-                   cs.agent_score, cs.adoption, cs.quality, cs.momentum,
-                   cs.community, cs.manipulation_resistance, cs.computed_at
-            FROM agents a
-            LEFT JOIN current_scores cs ON cs.agent_id = a.id
-            WHERE a.slug = ANY(:slugs)
-            """
-        ),
-        {"slugs": list(slugs)},
-    )
-    agents = []
-    for r in rows:
-        agents.append(
-            {
-                "slug": r.slug,
-                "name": r.name,
-                "description": r.description,
-                "discovered_at": _to_isoz(r.discovered_at),
-                "score": _envelope(r),
-            }
+async def watchlist_snapshot(slugs: Sequence[str]) -> dict[str, Any]:
+    wanted = list(dict.fromkeys(slugs))[:MAX_WATCHED]
+    async with api_client() as client:
+        found = await asyncio.gather(
+            *(_get(client, f"/agents/{_segment(slug)}") for slug in wanted)
         )
+    agents = [{**_header(a), "score": _envelope(a)} for a in found if a is not None]
     return {"type": "snapshot", "scope": "watchlist", "agents": agents}
 
 
-def _envelope(row: Any) -> dict[str, Any]:
-    """Strict ScoreEnvelope shape, matching the REST API's contract."""
-    return {
-        "agent_score": float(row.agent_score) if row.agent_score is not None else None,
-        "adoption": float(row.adoption) if row.adoption is not None else None,
-        "quality": float(row.quality) if row.quality is not None else None,
-        "momentum": float(row.momentum) if row.momentum is not None else None,
-        "community": float(row.community) if row.community is not None else None,
-        "manipulation_resistance": (
-            float(row.manipulation_resistance)
-            if row.manipulation_resistance is not None
-            else None
-        ),
-        "computed_at": _to_isoz(row.computed_at),
-    }
+def _segment(slug: str) -> str:
+    """A slug typed by a visitor, safe to put in a path."""
+    return quote(slug, safe="") if slug.strip(".") else "-"
+
+
+def _header(agent: dict[str, Any]) -> dict[str, Any]:
+    return {k: agent[k] for k in ("slug", "name", "description", "discovered_at")}
+
+
+def _envelope(agent: dict[str, Any]) -> dict[str, Any]:
+    return {k: agent["score"][k] for k in ENVELOPE}

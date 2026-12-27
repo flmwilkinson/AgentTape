@@ -8,7 +8,7 @@ import httpx
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agenttape_api import queries
+from agenttape_api import queries, saved
 from agenttape_api.deps import get_session
 from agenttape_api.schemas import FacetCount, SearchHit, SearchResult
 
@@ -22,6 +22,8 @@ async def search_suggest(
     limit: int = Query(8, ge=1, le=20),
 ) -> list[dict[str, Any]]:
     """Fast prefix-prioritised autocomplete. Returns name+slug+kind only."""
+    if copy := saved.site():
+        return copy.suggest(q=q, limit=limit)
     return await queries.search_suggest(session, q=q, limit=limit)
 
 
@@ -39,17 +41,23 @@ async def search(
     # the filter still applies. This also matches what users actually
     # want — pairing semantic search with strict tag filters tends to
     # disappoint either way.
-    if mode == "vibe" and not (tag_kind and tag_value):
-        embedding = await _embed(q)
-        if embedding is None:
-            hits = await queries.text_search(session, q=q, limit=limit)
-        else:
-            hits = await queries.vibe_search(session, embedding=embedding, limit=limit)
-    else:
-        hits = await queries.text_search(
-            session, q=q, limit=limit, tag_kind=tag_kind, tag_value=tag_value
+    embedding = await _embed(q) if mode == "vibe" and not (tag_kind and tag_value) else None
+    if copy := saved.site():
+        hits = (
+            copy.vibe_search(embedding=embedding, limit=limit)
+            if embedding is not None
+            else copy.text_search(q=q, limit=limit, tag_kind=tag_kind, tag_value=tag_value)
         )
-    facets = await queries.facet_counts(session)
+        facets = copy.facets()
+    else:
+        hits = (
+            await queries.vibe_search(session, embedding=embedding, limit=limit)
+            if embedding is not None
+            else await queries.text_search(
+                session, q=q, limit=limit, tag_kind=tag_kind, tag_value=tag_value
+            )
+        )
+        facets = await queries.facet_counts(session)
     return SearchResult(
         hits=[SearchHit(**h) for h in hits],
         facets=cast(

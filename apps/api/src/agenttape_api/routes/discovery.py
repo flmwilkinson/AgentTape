@@ -6,7 +6,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agenttape_api import queries
+from agenttape_api import queries, saved
 from agenttape_api.deps import get_session
 from agenttape_api.schemas import AgentSummary
 
@@ -21,6 +21,9 @@ async def recent_admissions(
         None, pattern="^(application|foundation_model)$"
     ),
 ) -> list[AgentSummary]:
+    if copy := saved.site():
+        found, _ = copy.list_agents(entity_kind=entity_kind, sort="discovered", limit=limit)
+        return [AgentSummary(**r) for r in found]
     rows = await queries.recent_admissions(
         session, limit=limit, entity_kind=entity_kind
     )

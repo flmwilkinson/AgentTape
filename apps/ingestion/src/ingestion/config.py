@@ -44,17 +44,29 @@ class Settings(BaseSettings):
     # Any OpenRouter API key; reading the usage datasets costs nothing.
     openrouter_api_key: str | None = None
 
-    # Tier intervals (seconds). Pulled out of code so tests can crank them down.
-    # Originally fast=5min/medium=1h/slow=24h; with ~700 admitted agents
-    # and a 512 MB Neon limit, the 5-min cadence on the fast tier
-    # filled the database in 11 days. Bumped the floor to 1 hour
-    # across the board — combined with insert-on-change dedupe in
-    # base.py, this keeps signals + scores growth in the low-MB-per-
-    # day range. Override via env (FAST_TIER_SECONDS=900 etc.) when
-    # the DB has headroom for tighter cadence.
-    fast_tier_seconds: int = 60 * 60
+    # How often each tier collects (seconds). See ingestion.tiers.
+    fast_tier_seconds: int = 15 * 60
+    mentions_tier_seconds: int = 30 * 60
     medium_tier_seconds: int = 60 * 60
     slow_tier_seconds: int = 24 * 60 * 60
+
+    # How often the database is updated, and with it the site. Every
+    # update keeps Neon awake for its own length plus five minutes, so
+    # these numbers set the bill: see "Updates and cost" in
+    # infra/cloud/README.md. Hours are UTC.
+    update_minutes_day: int = 15
+    update_minutes_night: int = 60
+    update_day_start_hour: int = 7
+    update_day_end_hour: int = 23
+    # Charts keep about one reading an hour however often we collect.
+    history_gap_minutes: int = 55
+
+    # Updates slow down when the month is spending faster than this.
+    # ingestion.update estimates the spend from how long the database has
+    # been awake. Neon's own spending limit is the backstop.
+    neon_monthly_budget_usd: float = 6.0
+    neon_usd_per_cu_hour: float = 0.106
+    neon_compute_units: float = 0.25
 
     # Spike threshold — emit signal_spike when new value is > this multiple of prior.
     spike_multiplier: float = 2.0

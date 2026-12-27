@@ -13,6 +13,7 @@ import { IndexCard } from "@/components/index-card";
 import { MoverChip } from "@/components/mover-chip";
 import { ScoringChangeNote } from "@/components/scoring-change-note";
 import { TickerTape } from "@/components/ticker-tape";
+import { UpdateStatus } from "@/components/update-status";
 import { isModelAlias, variantBaseSlug } from "@/lib/indexable";
 import { INDEX_SUMMARIES } from "@/lib/index-summaries";
 import { CAPABILITIES } from "@/lib/taxonomy";
@@ -35,9 +36,9 @@ export const metadata: Metadata = {
 // score move, which was almost always a repo nobody had heard of whose
 // first readings had just arrived.
 
-// 60-second ISR. The page throws when the API is down (see below) so
+// The data changes every 15 minutes at most. The page throws when the API is down (see below) so
 // the last good copy keeps being served.
-export const revalidate = 60;
+export const revalidate = 300;
 
 const EMPTY_AGENTS_PAGE = { items: [], total: 0, limit: 30, offset: 0 };
 
@@ -115,7 +116,8 @@ export default async function HomePage() {
           </div>
           <p className="mt-3 text-xs text-muted-foreground">
             Scores run from 0 to 100. Models and agents are scored differently,
-            so don&apos;t compare one list with the other.
+            so don&apos;t compare one list with the other.{" "}
+            <UpdateStatus className="whitespace-nowrap" />
           </p>
         </section>
 

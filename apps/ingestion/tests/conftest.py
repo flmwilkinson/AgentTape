@@ -113,6 +113,19 @@ def settings_with_db(migrated_db, monkeypatch):
     return get_settings()
 
 
+class FakePipeline:
+    def __init__(self, client: Any) -> None:
+        self.client = client
+        self.waiting: list[tuple[str, str]] = []
+
+    def publish(self, channel: str, message: str) -> None:
+        self.waiting.append((channel, message))
+
+    async def execute(self) -> None:
+        for channel, message in self.waiting:
+            await self.client.publish(channel, message)
+
+
 class FakeRedis:
     """Records ``publish`` calls so tests can assert on them."""
 
@@ -122,6 +135,9 @@ class FakeRedis:
     async def publish(self, channel: str, message: str) -> int:
         self.published.append((channel, message))
         return 1
+
+    def pipeline(self, transaction: bool = True) -> FakePipeline:
+        return FakePipeline(self)
 
     async def aclose(self) -> None:
         pass

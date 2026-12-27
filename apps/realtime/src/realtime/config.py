@@ -7,9 +7,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_file=".env", extra="ignore")
 
-    database_url: str = Field(
-        default="postgresql+asyncpg://agenttape:agenttape@localhost:5432/agenttape"
-    )
+    # Snapshots come from the API; this service never touches the database.
+    api_url: str = Field(default="http://api:8001")
     redis_url: str = Field(default="redis://localhost:6379/0")
 
     # Per-connection ring buffer size. New events are dropped (oldest-first)

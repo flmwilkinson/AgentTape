@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 
+from sqlalchemy import NullPool
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -37,8 +38,10 @@ _factory: async_sessionmaker[AsyncSession] | None = None
 def engine() -> AsyncEngine:
     global _engine
     if _engine is None:
+        # No pool: a connection kept open between updates is a reason for
+        # Neon to stay awake.
         _engine = create_async_engine(
-            _async_url(get_settings().database_url), pool_pre_ping=True
+            _async_url(get_settings().database_url), poolclass=NullPool
         )
     return _engine
 

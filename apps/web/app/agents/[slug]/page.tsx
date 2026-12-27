@@ -12,15 +12,15 @@ import { FmFactsPanel } from "@/components/fm-facts-panel";
 import { ScoreBreakdownPanel } from "@/components/score-breakdown-panel";
 import { TickerCard } from "@/components/ticker-card";
 
-// 5-minute ISR. Cached HTML keeps serving when the backend is slow or
-// unreachable; only first-time renders for an uncached slug actually
-// hit the API. Trade-off: a 5-minute lag on score moves vs a hard
-// outage when Hetzner blips.
-export const revalidate = 300;
+// Cached for an hour. There are thousands of these pages and Vercel
+// charges for each rebuild, so they refresh less often than the boards;
+// the score in the header updates live once the page is open. The cached
+// page keeps being served when the backend is slow or down.
+export const revalidate = 3600;
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://agenttape.com";
 
-// Render every agent on first visit, then ISR-cache it for 5 minutes.
+// Render every agent on first visit, then ISR-cache it for an hour.
 // Deliberately NOT pre-rendering the top 50 at build: that fires
 // ~250 API calls at once from the build workers, the API times out
 // under the burst, and the page throws (by design, so ISR keeps the
@@ -318,11 +318,11 @@ export default async function AgentPage({
 
         <div className="hairline pt-6 text-xs text-muted-foreground">
           {/* computed_at is when the score last changed: the scorer
-              rechecks every agent hourly but only stores a new row
-              when the value moves (scoring/compute.py). */}
+              rechecks every agent at every update but only stores a
+              new value when it moves (scoring/compute.py). */}
           AgentScore last changed{" "}
           {relativeTime(agent.score?.computed_at ?? null)}; it&apos;s
-          rechecked every hour.{" "}
+          rechecked at every update.{" "}
           {agent.score?.quality === null
             ? "Quality is Unrated — agent has no benchmark results yet."
             : null}

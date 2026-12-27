@@ -1,6 +1,6 @@
-"""Three independent APScheduler instances — one per tier.
+"""One APScheduler instance per collection tier, and one for updates.
 
-Why three schedulers and not one with three jobs:
+Why separate schedulers and not one with several jobs:
 - Independent failure: a stuck SLOW benchmark scrape can't tie up the
   thread pool serving FAST.
 - Independent backpressure: each scheduler has its own ``misfire_grace_time``
@@ -20,67 +20,63 @@ from typing import Any
 from apscheduler.schedulers.asyncio import AsyncIOScheduler  # type: ignore[import-untyped]
 from apscheduler.triggers.interval import IntervalTrigger  # type: ignore[import-untyped]
 
+from ingestion import buffer
 from ingestion.config import Settings, get_settings
 from ingestion.db import session_factory
-from ingestion.integrity import run_integrity_checks
-from ingestion.sources.base import Ingestor, load_admitted_agents, open_redis
-from ingestion.tiers import FAST, MEDIUM, SLOW, TierName
+from ingestion.sources.base import Ingestor, open_redis
+from ingestion.tiers import TIERS, TierName
+from ingestion.update import tick
 
 log = logging.getLogger(__name__)
 
 
-async def run_tier(
-    settings: Settings, tier_name: str, ingestor_classes: list[type[Ingestor]]
-) -> dict[str, Any]:
-    """One pass of every ingestor in a tier; runs them in parallel."""
-    log.info("tier %s tick starting", tier_name)
+async def collect(settings: Settings, tier_name: str) -> dict[str, Any]:
+    """Collect one tier and leave the readings for the next update.
+
+    Doesn't touch the database, so it can run as often as the sources
+    allow. The few sources that also write benchmark results do so
+    themselves; they are all in the daily tier.
+    """
     redis_client = await open_redis(settings)
-    results: list[dict[str, Any]] = []
     try:
-        async with session_factory()() as session:
-            agents = await load_admitted_agents(session)
+        agents = await buffer.saved_agents(redis_client)
         if not agents:
-            log.info("tier %s: no admitted agents yet, skipping", tier_name)
+            log.info("tier %s: no agent list yet, skipping", tier_name)
             return {"tier": tier_name, "agents": 0, "ingestors": []}
 
-        ingestors = [cls(settings) for cls in ingestor_classes]
-        try:
-            async def run_one(ing: Ingestor) -> dict[str, Any]:
-                # Isolate failures. Ingestors that override run() (AA,
-                # FM leaderboards) do DB work outside the base class's
-                # fetch guard, and one raising used to propagate out of
-                # gather, end the slow-tier one-shot, and cancel every
-                # sibling mid-transaction — so nothing in the tier
-                # committed for months.
-                try:
+        async def run_one(ing: Ingestor) -> dict[str, Any]:
+            # One source failing must not stop the others.
+            try:
+                if type(ing).run is not Ingestor.run:
                     async with session_factory()() as session:
-                        stats = await ing.run(session, agents, redis_client)
-                except Exception:  # noqa: BLE001
-                    log.exception("ingestor %s run failed", ing.name)
-                    return {"ingestor": ing.name, "error": True}
-                return {"ingestor": ing.name, **stats}
+                        return {
+                            "ingestor": ing.name,
+                            **await ing.run(session, agents, redis_client),
+                        }
+                readings = await ing.fetch(agents)
+                await buffer.add_readings(redis_client, readings)
+            except Exception:  # noqa: BLE001
+                log.exception("ingestor %s failed", ing.name)
+                return {"ingestor": ing.name, "error": True}
+            return {"ingestor": ing.name, "fetched": len(readings)}
 
-            results = list(
-                await asyncio.gather(*(run_one(ing) for ing in ingestors))
-            )
+        ingestors = [cls(settings) for cls in TIERS[tier_name]]
+        try:
+            results = list(await asyncio.gather(*(run_one(ing) for ing in ingestors)))
         finally:
             for ing in ingestors:
                 await ing.aclose()
-
-        # Manipulation checks run on the medium tier — by then we have
-        # both fast (stars/HN) and medium (contributors/HF) data points.
-        if tier_name == TierName.MEDIUM:
-            async with session_factory()() as session:
-                integrity = await run_integrity_checks(session, redis_client, settings)
-            results.append({"integrity": integrity})
-
-        log.info("tier %s tick done: %d agents, %d ingestors", tier_name, len(agents), len(ingestor_classes))
+        log.info("tier %s collected: %s", tier_name, results)
         return {"tier": tier_name, "agents": len(agents), "ingestors": results}
     finally:
-        try:
-            await redis_client.aclose()
-        except Exception:  # noqa: BLE001
-            pass
+        await redis_client.aclose()
+
+
+async def _tick_job(settings: Settings) -> None:
+    try:
+        await tick(settings)
+    except Exception:  # noqa: BLE001
+        log.exception("update failed; the readings are kept for the next one")
 
 
 def build_schedulers(settings: Settings | None = None) -> dict[str, AsyncIOScheduler]:
@@ -89,8 +85,8 @@ def build_schedulers(settings: Settings | None = None) -> dict[str, AsyncIOSched
     Tiers listed in the comma-separated ``INGESTION_SKIP_TIERS`` env
     var are not scheduled here at all. In cloud deployments we skip
     ``slow`` so a host-driven systemd timer can run that tier as a
-    one-shot — APScheduler's misfire-grace model is fine for the 5
-    min and 1 h tiers but loses a daily run if the host sleeps past
+    one-shot — APScheduler's misfire-grace model is fine for the
+    frequent tiers but loses a daily run if the host sleeps past
     the grace window.
     """
     settings = settings or get_settings()
@@ -102,27 +98,26 @@ def build_schedulers(settings: Settings | None = None) -> dict[str, AsyncIOSched
         if s.strip()
     }
 
-    plan: tuple[tuple[str, list[type[Ingestor]], int], ...] = (
-        (TierName.FAST, FAST, settings.fast_tier_seconds),
-        (TierName.MEDIUM, MEDIUM, settings.medium_tier_seconds),
-        (TierName.SLOW, SLOW, settings.slow_tier_seconds),
+    plan: tuple[tuple[str, int], ...] = (
+        (TierName.FAST, settings.fast_tier_seconds),
+        (TierName.MENTIONS, settings.mentions_tier_seconds),
+        (TierName.MEDIUM, settings.medium_tier_seconds),
+        (TierName.SLOW, settings.slow_tier_seconds),
     )
     plan = tuple(p for p in plan if p[0] not in skip)
     if skip:
         log.info("scheduler: skipping tiers %s (driven externally)", sorted(skip))
-    # First fire offsets stagger the tiers so they don't all hammer
-    # the DB at once on startup. FAST runs ~10 s after boot, MEDIUM
-    # ~30 s, SLOW ~60 s. After the first fire each tier ticks on its
-    # own interval. Without an explicit next_run_time, APScheduler
-    # waits a full interval before the first run — that's why a
-    # 5-minute FAST tier still wouldn't have ticked an hour later.
+    # Without an explicit first run APScheduler waits a full interval.
+    # The first update goes ahead of the tiers: it saves the agent list
+    # they work from.
     first_fire_offsets = {
-        TierName.FAST: 10,
-        TierName.MEDIUM: 30,
-        TierName.SLOW: 60,
+        TierName.FAST: 60,
+        TierName.MENTIONS: 75,
+        TierName.MEDIUM: 90,
+        TierName.SLOW: 120,
     }
     now = datetime.now(UTC)
-    for tier_name, classes, interval in plan:
+    for tier_name, interval in plan:
         sched = AsyncIOScheduler(
             job_defaults={
                 "coalesce": True,        # squash backlog if we fall behind
@@ -131,11 +126,17 @@ def build_schedulers(settings: Settings | None = None) -> dict[str, AsyncIOSched
             },
         )
         sched.add_job(
-            run_tier,
+            collect,
             IntervalTrigger(seconds=interval),
-            args=[settings, tier_name, classes],
+            args=[settings, tier_name],
             id=f"tier-{tier_name}",
             next_run_time=now + timedelta(seconds=first_fire_offsets[tier_name]),
         )
         schedulers[tier_name] = sched
+
+    clock = AsyncIOScheduler(job_defaults={"coalesce": True, "max_instances": 1})
+    clock.add_job(
+        _tick_job, IntervalTrigger(seconds=10), args=[settings], id="update", next_run_time=now
+    )
+    schedulers["update"] = clock
     return schedulers

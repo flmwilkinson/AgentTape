@@ -1,139 +1,121 @@
-"""Snapshot tests against real Postgres."""
+"""Snapshots are built from the API's answers, never from the database."""
 from __future__ import annotations
 
-import json
-import uuid
-
+import httpx
 import pytest
 from realtime import snapshots
-from sqlalchemy import text
 
-pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("_reset_data")]
-
-
-async def _make_agent(session, slug: str, *, score: float | None = None) -> uuid.UUID:
-    aid = uuid.uuid4()
-    await session.execute(
-        text(
-            """
-            INSERT INTO agents (id, slug, name, discovered_via, eligibility_status)
-            VALUES (:id, :slug, :name, 'github_search', 'admitted')
-            """
-        ),
-        {"id": aid, "slug": slug, "name": slug},
-    )
-    if score is not None:
-        await session.execute(
-            text(
-                """
-                INSERT INTO scores (id, agent_id, computed_at, agent_score,
-                                    adoption, quality, momentum, community,
-                                    manipulation_resistance)
-                VALUES (gen_random_uuid(), :id, now(), :s, :s, :s, :s, :s, 1.0)
-                """
-            ),
-            {"id": aid, "s": score},
-        )
-    await session.commit()
-    return aid
+SCORE = {
+    "agent_score": 72.5,
+    "adoption": 70.0,
+    "quality": None,
+    "momentum": 50.0,
+    "community": 60.0,
+    "efficiency": None,
+    "manipulation_resistance": 1.0,
+    "computed_at": "2027-01-05T12:00:00+00:00",
+    "delta_24h": 0.4,
+}
 
 
-async def test_ticker_snapshot_returns_recent_events(session, settings_with_db):
-    aid = await _make_agent(session, "ticker-agent")
-    for i in range(3):
-        await session.execute(
-            text(
-                """
-                INSERT INTO events (id, kind, agent_id, payload)
-                VALUES (gen_random_uuid(), CAST('signal_spike' AS event_kind),
-                        :id, CAST(:p AS jsonb))
-                """
-            ),
-            {"id": aid, "p": json.dumps({"i": i})},
-        )
-    await session.commit()
-
-    snap = await snapshots.ticker_snapshot(session, limit=10)
-    assert snap["type"] == "snapshot"
-    assert snap["scope"] == "ticker"
-    assert len(snap["events"]) >= 3
-
-
-async def test_agent_snapshot_carries_score_envelope(session, settings_with_db):
-    await _make_agent(session, "snap-agent", score=72.5)
-    snap = await snapshots.agent_snapshot(session, "snap-agent")
-    assert snap is not None
-    assert snap["agent"]["slug"] == "snap-agent"
-    score = snap["score"]
-    expected_keys = {
-        "agent_score",
-        "adoption",
-        "quality",
-        "momentum",
-        "community",
-        "manipulation_resistance",
-        "computed_at",
+def _agent(slug: str) -> dict:
+    return {
+        "id": f"id-{slug}",
+        "slug": slug,
+        "name": slug,
+        "description": None,
+        "discovered_at": "2026-05-01T00:00:00+00:00",
+        "score": SCORE,
+        "facts": {"not": "sent"},
     }
-    assert set(score.keys()) == expected_keys
-    assert score["agent_score"] == 72.5
 
 
-async def test_agent_snapshot_returns_none_for_unknown(session, settings_with_db):
-    assert await snapshots.agent_snapshot(session, "nope") is None
+ANSWERS = {
+    "/agents/a": _agent("a"),
+    "/agents/b": _agent("b"),
+    "/events": {
+        "items": [
+            {
+                "id": "e1",
+                "kind": "signal_spike",
+                "agent_id": "id-a",
+                "payload": {"i": 1},
+                "created_at": "2027-01-05T12:00:00+00:00",
+            }
+        ],
+        "total": 1,
+    },
+    "/indexes/tape-100": {
+        "id": "i1",
+        "slug": "tape-100",
+        "name": "TAPE-100",
+        "methodology_md": "m",
+        "rebalance_frequency": "weekly",
+        "members_count": 1,
+        "composite_value": 61.2,
+        "last_rebalance_at": None,
+        "constituents": [{"agent": _agent("a"), "weight": 0.01, "added_at": "x"}],
+    },
+}
 
 
-async def test_index_snapshot_includes_members(session, settings_with_db):
-    aid = await _make_agent(session, "index-member", score=80.0)
-    await session.execute(
-        text(
-            """
-            INSERT INTO indexes (id, slug, name, methodology_md,
-                                 rebalance_frequency, eligibility_rules)
-            VALUES (gen_random_uuid(), 'tape-100', 'TAPE-100', 'methodology',
-                    'weekly', CAST(:rules AS jsonb))
-            ON CONFLICT (slug) DO NOTHING
-            """
+@pytest.fixture(autouse=True)
+def asked(monkeypatch) -> list[str]:
+    paths: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        paths.append(request.url.raw_path.decode().split("?")[0])
+        body = ANSWERS.get(request.url.path)
+        return httpx.Response(200, json=body) if body else httpx.Response(404)
+
+    monkeypatch.setattr(
+        snapshots,
+        "api_client",
+        lambda: httpx.AsyncClient(
+            base_url="http://api", transport=httpx.MockTransport(answer)
         ),
-        {"rules": json.dumps({"top_n": 100})},
     )
-    iid = (
-        await session.execute(text("SELECT id FROM indexes WHERE slug='tape-100'"))
-    ).scalar_one()
-    await session.execute(
-        text(
-            """
-            INSERT INTO index_members (index_id, agent_id, added_at, weight)
-            VALUES (:iid, :aid, now(), 0.01)
-            """
-        ),
-        {"iid": iid, "aid": aid},
-    )
-    await session.commit()
+    return paths
 
-    snap = await snapshots.index_snapshot(session, "tape-100")
+
+@pytest.mark.asyncio
+async def test_ticker_snapshot():
+    snap = await snapshots.ticker_snapshot()
+    assert (snap["type"], snap["scope"]) == ("snapshot", "ticker")
+    assert [e["id"] for e in snap["events"]] == ["e1"]
+
+
+@pytest.mark.asyncio
+async def test_agent_snapshot_carries_score_envelope():
+    snap = await snapshots.agent_snapshot("a")
     assert snap is not None
-    assert snap["index"]["slug"] == "tape-100"
+    assert snap["agent"]["slug"] == "a"
+    assert set(snap["score"]) == set(snapshots.ENVELOPE)
+    assert snap["score"]["agent_score"] == 72.5
+
+
+@pytest.mark.asyncio
+async def test_unknown_names_have_no_snapshot(asked):
+    assert await snapshots.agent_snapshot("nope") is None
+    assert await snapshots.index_snapshot("nope") is None
+    # A visitor's text stays one path segment.
+    assert await snapshots.agent_snapshot("../admin/stats") is None
+    assert await snapshots.agent_snapshot("..") is None
+    assert asked[-2:] == ["/agents/..%2Fadmin%2Fstats", "/agents/-"]
+
+
+@pytest.mark.asyncio
+async def test_index_snapshot_includes_members():
+    snap = await snapshots.index_snapshot("tape-100")
+    assert snap is not None
     assert snap["index"]["members_count"] == 1
-    assert snap["members"][0]["slug"] == "index-member"
+    assert snap["members"] == [
+        {"slug": "a", "name": "a", "weight": 0.01, "agent_score": 72.5}
+    ]
 
 
-async def test_watchlist_snapshot_filters_by_slug(session, settings_with_db):
-    await _make_agent(session, "watch-a", score=10.0)
-    await _make_agent(session, "watch-b", score=20.0)
-    await _make_agent(session, "ignored", score=99.0)
-
-    snap = await snapshots.watchlist_snapshot(session, ["watch-a", "watch-b"])
-    slugs = {a["slug"] for a in snap["agents"]}
-    assert slugs == {"watch-a", "watch-b"}
-    # Each carries the strict envelope shape.
-    expected_keys = {
-        "agent_score",
-        "adoption",
-        "quality",
-        "momentum",
-        "community",
-        "manipulation_resistance",
-        "computed_at",
-    }
-    for a in snap["agents"]:
-        assert set(a["score"].keys()) == expected_keys
+@pytest.mark.asyncio
+async def test_watchlist_snapshot_skips_unknown_and_repeats():
+    snap = await snapshots.watchlist_snapshot(["a", "b", "a", "gone"])
+    assert [a["slug"] for a in snap["agents"]] == ["a", "b"]
+    assert all(set(a["score"]) == set(snapshots.ENVELOPE) for a in snap["agents"])

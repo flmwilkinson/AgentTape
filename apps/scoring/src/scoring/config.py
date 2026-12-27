@@ -20,23 +20,6 @@ class Settings(BaseSettings):
     # the agent row, this is the scorer's own check against stale rows.
     manipulation_flag_ttl_days: int = 14
 
-    # Debounce — each agent recomputes at most once every N seconds even if
-    # 50 signals change in that window.
-    recompute_debounce_seconds: int = 60
-
-    # Index snapshot + heartbeat cadence. 1 hour to match the
-    # ingestion fast/medium tiers (which moved from 5 min to 1 hour
-    # in commit 84d269a to bound Neon storage growth). Originally
-    # aligned at 5 min — when ingestion slowed but heartbeat
-    # didn't, the scoring loop recomputed every admitted agent 12
-    # times an hour to fold in data that was only updating once
-    # an hour. Plus the per-agent benchmark percentile query
-    # ran ~820 times per heartbeat, which burned the Neon free-tier
-    # compute budget (96 / 100 CU-hours in 22 days). Both fixed:
-    # heartbeat slowed here, query batched in compute.py.
-    snapshot_interval_seconds: int = 60 * 60
-    heartbeat_recompute_seconds: int = 60 * 60
-
     # Pillar weights are entity-kind specific. Applications and
     # foundation models have different "what makes them good" profiles:
     #
@@ -92,8 +75,13 @@ class Settings(BaseSettings):
     missing_pillar_factor: float = 0.75
     # The same, for closed-source agents, whose code can't be read.
     closed_source_missing_factor: float = 1.0
-    # How long recompute batches reuse the pillar medians. Matches the
-    # heartbeat so the debouncer's small batches don't re-query.
+    # A score's history gains a row at most this often. Just under an hour,
+    # so that hourly updates never miss one.
+    history_gap_minutes: int = 55
+
+    # How long the pillar medians are reused. Refreshing them at every
+    # update would nudge the filled-in pillars of thousands of agents each
+    # time, and each nudge is a row of history.
     population_stats_ttl_seconds: int = 60 * 60
 
     # Legacy single-set weights — kept as a fallback for any callers

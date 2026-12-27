@@ -87,6 +87,11 @@ export default function MethodologyChangelogPage() {
             the 50 busiest models each day. It no longer feeds Momentum, because
             a model near 50th place would seem to surge or collapse.
           </li>
+          <li>
+            The whole ranking is now recalculated together every 15 minutes
+            during the day (UTC) and hourly overnight. Before, scores were
+            recalculated every hour, and some in between.
+          </li>
         </ul>
       </section>
       <section className="mt-4 max-w-2xl rounded-md border border-border bg-card p-5 text-sm leading-relaxed text-foreground/90">

@@ -189,6 +189,13 @@ export type ScoreEnvelope = {
   rank_delta_24h: number | null;
 };
 
+// When the site's data last changed, and when it will next.
+export type SiteStatus = {
+  updated_at: string | null;
+  next_update_at: string | null;
+  every_minutes: number | null;
+};
+
 export type AgentSummary = {
   id: string;
   slug: string;
@@ -510,6 +517,8 @@ export const api = {
       searchParams: { kind, top, entity_kind },
       cache: "no-store",
     }),
+
+  status: () => apiFetch<SiteStatus>("/status", { cache: "no-store" }),
 
   events: (params: { kind?: string; limit?: number; offset?: number } = {}) =>
     apiFetch<Page<EventOut>>("/events", { searchParams: params, cache: "no-store" }),

@@ -13,7 +13,7 @@ Logging:
 
 OpenTelemetry:
     - Off by default. Activates when ``OTEL_EXPORTER_OTLP_ENDPOINT`` is set.
-    - Auto-instruments FastAPI, SQLAlchemy, asyncpg, redis, httpx — covers
+    - Auto-instruments FastAPI, redis, httpx — covers
       every external call our services make. No per-call wrapping required.
     - Service name comes from the ``SERVICE_NAME`` arg below; resource
       attributes pick up version + env from env vars.
@@ -130,8 +130,6 @@ def setup_tracing(service: str) -> None:
     # Auto-instrument: every supported client library that's imported
     # elsewhere will emit spans without us touching call sites.
     _instrument_optional("opentelemetry.instrumentation.fastapi", "FastAPIInstrumentor")
-    _instrument_optional("opentelemetry.instrumentation.sqlalchemy", "SQLAlchemyInstrumentor")
-    _instrument_optional("opentelemetry.instrumentation.asyncpg", "AsyncPGInstrumentor")
     _instrument_optional("opentelemetry.instrumentation.redis", "RedisInstrumentor")
     _instrument_optional("opentelemetry.instrumentation.httpx", "HTTPXClientInstrumentor")
 
