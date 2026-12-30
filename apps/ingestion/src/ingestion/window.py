@@ -55,6 +55,11 @@ async def handle_window(command: dict[str, Any]) -> dict[str, Any]:
         async with session_factory()() as session:
             flushed = await queue.flush(session, redis_client)
         direct = await _run_direct(redis_client)
+        if direct:
+            # Store what they queued now, not an hour from now.
+            async with session_factory()() as session:
+                more = await queue.flush(session, redis_client, budget_s=60)
+            flushed = {**more, **{k: flushed[k] + more[k] for k in ("stored", "repeats")}}
         async with session_factory()() as session:
             integrity = await run_integrity_checks(session, redis_client, settings)
             reseeded = await queue.reseed_if_due(session, redis_client)

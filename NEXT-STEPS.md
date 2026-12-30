@@ -53,7 +53,7 @@ them, pages refresh every 30 minutes instead.
 - [ ] Check the first hourly window and the budget estimate.
 - [ ] Only then merge the pull request into `main`. **Don't merge it
       sooner:** merging rebuilds the website, and while the API has no data
-      that would replace the good pages people see now with empty ones.
+      that could replace the good pages people see now with empty ones.
 - [ ] Preview the listings clean-up, which writes nothing, and show you
       the list:
 

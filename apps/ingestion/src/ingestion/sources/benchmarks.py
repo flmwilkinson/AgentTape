@@ -245,11 +245,10 @@ class BenchmarksIngestor(Ingestor):
     async def run(
         self, session: AsyncSession, agents: list[AgentRow], redis_client: Any
     ) -> dict[str, int]:
-        # Standard path first — writes BENCHMARK_SCORE signals,
-        # dedupes, spike-detects, publishes. ``fetch`` (called from
-        # inside super().run) populates ``self._per_benchmark`` as a
-        # side effect.
-        result = await super().run(session, agents, redis_client)
+        # Standard path first: queues BENCHMARK_SCORE signals, which the
+        # window stores right after this. ``fetch`` (called from inside
+        # ``collect``) populates ``self._per_benchmark`` as a side effect.
+        result = await self.collect(agents, redis_client)
 
         per = getattr(self, "_per_benchmark", [])
         if not per:

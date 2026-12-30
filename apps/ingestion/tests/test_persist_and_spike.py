@@ -251,6 +251,38 @@ async def test_window_turn_stores_the_queue(session, settings_with_db, redis_url
     assert [a.id for a in await queue.cached_agents(seeded) or []] == [aid]
 
 
+async def test_window_runs_the_booked_benchmark_source(
+    session, settings_with_db, redis_url, seeded, monkeypatch
+):
+    from ingestion import window
+    from ingestion.sources import benchmarks
+
+    aid = await _make_agent(session)
+    await session.execute(
+        text("UPDATE agents SET name = 'Zyphrotron', slug = 'zyphrotron' WHERE id = :a"), {"a": aid}
+    )
+    await session.commit()
+
+    async def page(_http, _url):
+        return "<table><tr><td>Zyphrotron</td><td>61.5</td></tr></table>"
+
+    monkeypatch.setattr(benchmarks, "_fetch_html", page)
+    monkeypatch.setenv("REDIS_URL", redis_url)
+    await seeded.sadd(window.DIRECT, "benchmarks")
+
+    result = await window.handle_window({})
+
+    assert "error" not in result["direct"]["benchmarks"]
+    assert result["left"] == 0
+    assert len(await _signals(session, aid)) == 1
+    stored = await session.scalar(
+        text("SELECT count(*) FROM benchmark_results WHERE agent_id = :a AND score = 61.5"),
+        {"a": aid},
+    )
+    assert stored == len(benchmarks.SITES)
+    assert await seeded.scard(window.DIRECT) == 0
+
+
 def test_worker_copies_are_identical():
     from pathlib import Path
 
