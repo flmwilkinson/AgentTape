@@ -35,9 +35,10 @@ export const metadata: Metadata = {
 // score move, which was almost always a repo nobody had heard of whose
 // first readings had just arrived.
 
-// 60-second ISR. The page throws when the API is down (see below) so
+// Rebuilt after each hourly data refresh (app/api/revalidate); the timer
+// is a fallback. The page throws when the API is down (see below) so
 // the last good copy keeps being served.
-export const revalidate = 60;
+export const revalidate = 1800;
 
 const EMPTY_AGENTS_PAGE = { items: [], total: 0, limit: 30, offset: 0 };
 

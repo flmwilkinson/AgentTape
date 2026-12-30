@@ -16,23 +16,26 @@ Metrics:
     - last_rebalance_per_index  per-index latest run_at
     - ws_connections       fetched from realtime's /admin/stats
     - redis_lag_ms         server-side ping latency
+    - window               how the last database window went, with the
+                           month's database cost against the budget
+    - readings_queued      readings waiting for the next window
 """
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import secrets
 import time
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import httpx
 import redis.asyncio as redis_async
 from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
-from sqlalchemy import text
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from agenttape_api.deps import get_session
+from agenttape_api.reader import ReaderDep
 
 router = APIRouter(prefix="/admin", tags=["admin"])
 security = HTTPBasic()
@@ -59,158 +62,42 @@ def _check_basic(creds: Annotated[HTTPBasicCredentials, Depends(security)]) -> N
 
 @router.get("/status")
 async def status_page(
-    _: Annotated[None, Depends(_check_basic)],
-    session: Annotated[AsyncSession, Depends(get_session)],
+    _: Annotated[None, Depends(_check_basic)], reader: ReaderDep
 ) -> dict[str, Any]:
-    admitted, pending = await asyncio.gather(
-        _admitted_count(session),
-        _pending_review_count(session),
+    from_db = await reader.admin_status()
+    ws, redis_lag, window = await asyncio.gather(
+        _ws_connections(), _redis_ping_ms(), window_status()
     )
-    (
-        last_signals,
-        last_rebalances,
-        recent_admissions,
-        benchmarks_coverage,
-        ws,
-        redis_lag,
-    ) = await asyncio.gather(
-        _last_signal_per_source(session),
-        _last_rebalance_per_index(session),
-        _recent_admissions(session),
-        _benchmarks_coverage(session),
-        _ws_connections(),
-        _redis_ping_ms(),
-    )
+    return {**from_db, "ws_connections": ws, "redis_lag_ms": redis_lag, **window}
+
+
+async def window_status() -> dict[str, Any]:
+    """How the last database window went, what the database has cost this
+    month (an estimate, see ``scoring.budget``) and how much is queued."""
+    try:
+        client: Any = redis_async.from_url(
+            os.environ.get("REDIS_URL", "redis://redis:6379/0"),
+            decode_responses=True,
+            socket_connect_timeout=2,
+            socket_timeout=2,
+        )
+        try:
+            last = await client.get("window:last")
+            queued = await client.xlen("q:signals")
+            usage = await client.hgetall(f"budget:{datetime.now(UTC):%Y-%m}")
+        finally:
+            await client.aclose()
+    except Exception as e:  # noqa: BLE001
+        return {"window": {"error": str(e)}}
     return {
-        "admitted_agents": admitted,
-        "candidates_pending_review": pending,
-        "last_signal_per_source": last_signals,
-        "last_rebalance_per_index": last_rebalances,
-        "recent_admissions": recent_admissions,
-        "benchmarks_coverage": benchmarks_coverage,
-        "ws_connections": ws,
-        "redis_lag_ms": redis_lag,
+        "window": json.loads(last) if last else None,
+        "readings_queued": queued,
+        "database_awake_hours_this_month": round(float(usage.get("awake_seconds", 0)) / 3600, 2),
+        "windows_this_month": int(usage.get("windows", 0)),
     }
 
 
-# ---------------------------------------------------------------- queries
-
-
-async def _admitted_count(session: AsyncSession) -> int:
-    r = await session.execute(
-        text("SELECT count(*) FROM agents WHERE eligibility_status = 'admitted'")
-    )
-    return int(r.scalar_one())
-
-
-async def _pending_review_count(session: AsyncSession) -> int:
-    r = await session.execute(
-        text(
-            """
-            SELECT count(*) FROM discovery_candidates
-            WHERE promoted_to_agent_id IS NULL
-              AND rejection_reason IS NULL
-            """
-        )
-    )
-    return int(r.scalar_one())
-
-
-async def _last_signal_per_source(session: AsyncSession) -> list[dict[str, Any]]:
-    rows = await session.execute(
-        text(
-            """
-            SELECT source, max(captured_at) AS last_at, count(*) AS n_in_last_hour
-            FROM signals
-            WHERE captured_at > now() - interval '1 hour'
-            GROUP BY source
-            ORDER BY 1
-            """
-        )
-    )
-    return [
-        {
-            "source": r.source,
-            "last_at": r.last_at.isoformat() if r.last_at else None,
-            "count_last_hour": int(r.n_in_last_hour),
-        }
-        for r in rows
-    ]
-
-
-async def _last_rebalance_per_index(session: AsyncSession) -> list[dict[str, Any]]:
-    rows = await session.execute(
-        text(
-            """
-            SELECT i.slug, max(r.run_at) AS last_at, count(r.id) AS total
-            FROM indexes i
-            LEFT JOIN rebalances r ON r.index_id = i.id
-            GROUP BY i.slug
-            ORDER BY i.slug
-            """
-        )
-    )
-    return [
-        {
-            "index": r.slug,
-            "last_at": r.last_at.isoformat() if r.last_at else None,
-            "total_rebalances": int(r.total),
-        }
-        for r in rows
-    ]
-
-
-async def _recent_admissions(session: AsyncSession) -> list[dict[str, Any]]:
-    """Last 24h of admitted agents, newest first. Capped at 30 rows so
-    the admin payload stays small on a busy day."""
-    rows = await session.execute(
-        text(
-            """
-            SELECT slug, name, discovered_via, discovered_at, entity_kind
-            FROM agents
-            WHERE eligibility_status = 'admitted'
-              AND discovered_at > now() - interval '24 hours'
-            ORDER BY discovered_at DESC
-            LIMIT 30
-            """
-        )
-    )
-    return [
-        {
-            "slug": r.slug,
-            "name": r.name,
-            "discovered_via": r.discovered_via,
-            "discovered_at": r.discovered_at.isoformat() if r.discovered_at else None,
-            "entity_kind": r.entity_kind,
-        }
-        for r in rows
-    ]
-
-
-async def _benchmarks_coverage(session: AsyncSession) -> list[dict[str, Any]]:
-    """Per-leaderboard match count + last update — answers "which
-    leaderboards are firing and how many models did each match"."""
-    rows = await session.execute(
-        text(
-            """
-            SELECT b.name,
-                   count(br.id) AS matches,
-                   max(br.captured_at) AS last_at
-            FROM benchmarks b
-            LEFT JOIN benchmark_results br ON br.benchmark_id = b.id
-            GROUP BY b.name
-            ORDER BY matches DESC, b.name
-            """
-        )
-    )
-    return [
-        {
-            "name": r.name,
-            "matches": int(r.matches),
-            "last_at": r.last_at.isoformat() if r.last_at else None,
-        }
-        for r in rows
-    ]
+# ---------------------------------------------------------------- probes
 
 
 async def _ws_connections() -> dict[str, Any]:
@@ -228,11 +115,10 @@ async def _ws_connections() -> dict[str, Any]:
 async def _redis_ping_ms() -> float | None:
     url = os.environ.get("REDIS_URL", "redis://redis:6379/0")
     try:
-        client = redis_async.from_url(
+        client: Any = redis_async.from_url(
             url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
         )
         t0 = time.perf_counter()
-        # redis-py stubs type ping() as ``Awaitable[bool] | bool`` for both clients.
         await client.ping()
         dt = (time.perf_counter() - t0) * 1000
         await client.aclose()

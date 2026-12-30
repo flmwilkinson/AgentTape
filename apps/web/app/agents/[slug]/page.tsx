@@ -12,11 +12,11 @@ import { FmFactsPanel } from "@/components/fm-facts-panel";
 import { ScoreBreakdownPanel } from "@/components/score-breakdown-panel";
 import { TickerCard } from "@/components/ticker-card";
 
-// 5-minute ISR. Cached HTML keeps serving when the backend is slow or
+// Rebuilt after each hourly data refresh (app/api/revalidate); the timer
+// is a fallback. Cached HTML keeps serving when the backend is slow or
 // unreachable; only first-time renders for an uncached slug actually
-// hit the API. Trade-off: a 5-minute lag on score moves vs a hard
-// outage when Hetzner blips.
-export const revalidate = 300;
+// hit the API.
+export const revalidate = 1800;
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://agenttape.com";
 

@@ -2,8 +2,8 @@ import { api } from "@/lib/api-client";
 import { ScoringChangeNote } from "@/components/scoring-change-note";
 import { IndexCard } from "@/components/index-card";
 
-// 5-minute ISR so cached HTML survives backend outages.
-export const revalidate = 300;
+// Cached so cached HTML survives backend outages.
+export const revalidate = 1800;
 export const metadata = {
   title: "AI Agent Indexes",
   description:

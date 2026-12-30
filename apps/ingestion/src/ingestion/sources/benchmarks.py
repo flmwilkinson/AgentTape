@@ -184,6 +184,7 @@ class BenchmarksIngestor(Ingestor):
     name: ClassVar[str] = "benchmarks"
     source: ClassVar[SignalSource] = SignalSource.BENCHMARK_SCORE
     tier: ClassVar[str] = "slow"
+    needs_database: ClassVar[bool] = True
 
     # Populated by ``fetch`` each tick, consumed by ``run`` to write
     # the per-benchmark rows. Kept as instance state rather than a

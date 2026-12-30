@@ -371,6 +371,7 @@ class ArtificialAnalysisIngestor(Ingestor):
     name: ClassVar[str] = "artificial_analysis"
     source: ClassVar[SignalSource] = SignalSource.BENCHMARK_SCORE
     tier: ClassVar[str] = "slow"
+    needs_database: ClassVar[bool] = True
 
     async def fetch(self, agents: list[AgentRow]) -> list[SignalReading]:
         # Not used — we override run() to fan out across signals +

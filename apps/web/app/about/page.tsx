@@ -38,10 +38,10 @@ export const metadata: Metadata = {
   },
 };
 
-// 5-minute ISR. Was force-dynamic, which meant every /about hit
+// Cached. Was force-dynamic, which meant every /about hit
 // SSR'd from scratch and waited on /agents + /indexes. Cached HTML
 // is plenty fresh for an "about" page.
-export const revalidate = 300;
+export const revalidate = 1800;
 
 export default async function AboutPage() {
   // Live top-5 application + foundation-model — keeps the page fresh

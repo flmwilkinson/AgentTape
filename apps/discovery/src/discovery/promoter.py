@@ -26,6 +26,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 from uuid import UUID
@@ -68,7 +69,14 @@ DISCOVERY_VIA_BY_SOURCE: dict[DiscoverySource, DiscoveryVia] = {
 }
 
 
-async def run_promoter(session: AsyncSession, settings: Settings | None = None) -> dict[str, Any]:
+async def run_promoter(
+    session: AsyncSession,
+    settings: Settings | None = None,
+    *,
+    max_seconds: float | None = None,
+) -> dict[str, Any]:
+    """Decide on pending candidates, oldest first. With ``max_seconds``
+    it stops there and leaves the rest pending for the next run."""
     settings = settings or get_settings()
     redis_client = redis_async.from_url(settings.redis_url, decode_responses=True)
 
@@ -87,7 +95,11 @@ async def run_promoter(session: AsyncSession, settings: Settings | None = None) 
     rows = pending.all()
 
     admitted, rejected, pending_review = 0, 0, 0
+    started = time.monotonic()
     for cand_id, source, source_id, payload in rows:
+        if max_seconds is not None and time.monotonic() - started >= max_seconds:
+            log.info("promoter: out of time, the rest wait for the next run")
+            break
         p = payload or {}
 
         # Foundation models from a curated catalogue (openrouter) bypass

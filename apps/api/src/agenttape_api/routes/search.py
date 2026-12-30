@@ -2,14 +2,12 @@
 from __future__ import annotations
 
 import os
-from typing import Annotated, Any, cast
+from typing import Any, cast
 
 import httpx
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Query
 
-from agenttape_api import queries
-from agenttape_api.deps import get_session
+from agenttape_api.reader import ReaderDep
 from agenttape_api.schemas import FacetCount, SearchHit, SearchResult
 
 router = APIRouter(prefix="/search", tags=["search"])
@@ -17,17 +15,17 @@ router = APIRouter(prefix="/search", tags=["search"])
 
 @router.get("/suggest")
 async def search_suggest(
-    session: Annotated[AsyncSession, Depends(get_session)],
+    reader: ReaderDep,
     q: str = Query(..., min_length=1, max_length=100),
     limit: int = Query(8, ge=1, le=20),
 ) -> list[dict[str, Any]]:
     """Fast prefix-prioritised autocomplete. Returns name+slug+kind only."""
-    return await queries.search_suggest(session, q=q, limit=limit)
+    return await reader.search_suggest(q=q, limit=limit)
 
 
 @router.get("", response_model=SearchResult)
 async def search(
-    session: Annotated[AsyncSession, Depends(get_session)],
+    reader: ReaderDep,
     q: str = Query(..., min_length=1, max_length=200),
     mode: str = Query("text", pattern="^(text|vibe)$"),
     limit: int = Query(20, ge=1, le=100),
@@ -42,14 +40,14 @@ async def search(
     if mode == "vibe" and not (tag_kind and tag_value):
         embedding = await _embed(q)
         if embedding is None:
-            hits = await queries.text_search(session, q=q, limit=limit)
+            hits = await reader.text_search(q=q, limit=limit)
         else:
-            hits = await queries.vibe_search(session, embedding=embedding, limit=limit)
+            hits = await reader.vibe_search(embedding=embedding, limit=limit)
     else:
-        hits = await queries.text_search(
-            session, q=q, limit=limit, tag_kind=tag_kind, tag_value=tag_value
+        hits = await reader.text_search(
+            q=q, limit=limit, tag_kind=tag_kind, tag_value=tag_value
         )
-    facets = await queries.facet_counts(session)
+    facets = await reader.facet_counts()
     return SearchResult(
         hits=[SearchHit(**h) for h in hits],
         facets=cast(

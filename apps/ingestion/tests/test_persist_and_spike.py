@@ -1,21 +1,19 @@
-"""Persist + spike detection.
+"""Collect -> queue -> store, against a real Redis and Postgres.
 
-Drives the Ingestor base class with a hand-rolled subclass that returns
-canned readings, against a real Postgres. Asserts:
-
-- the first reading writes a signal but doesn't claim a spike
-- a value change publishes a tick
-- a >=2x value triggers signal_spike (events row + Redis publish)
-- 2x of zero is not treated as a spike
+The promise under test: a changed reading is announced at once, stored
+once, and never lost, whatever happens to the database in between.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
 import pytest
+import pytest_asyncio
+from ingestion import queue
 from ingestion.config import Settings
 from ingestion.enums import SignalSource
 from ingestion.sources.base import AgentRow, Ingestor, SignalReading
@@ -23,180 +21,243 @@ from sqlalchemy import text
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("_reset_data")]
 
+STARS = SignalSource.GITHUB_STARS
+NOW = datetime.now(UTC)
+
 
 class _CannedIngestor(Ingestor):
     name: ClassVar[str] = "_canned"
-    source: ClassVar[SignalSource] = SignalSource.GITHUB_STARS
+    source: ClassVar[SignalSource] = STARS
     tier: ClassVar[str] = "fast"
-
-    def __init__(self, settings: Settings, readings: list[SignalReading]):
-        super().__init__(settings)
-        self._readings = readings
+    readings: ClassVar[list[SignalReading]] = []
 
     async def fetch(self, agents: list[AgentRow]) -> list[SignalReading]:
-        return self._readings
+        return self.readings
+
+
+async def _collect(client, aid, value, *, minutes=0, source=STARS) -> dict[str, int]:
+    ing = _CannedIngestor(Settings())
+    ing.readings = [SignalReading(aid, source, value, NOW + timedelta(minutes=minutes))]  # type: ignore[misc]
+    try:
+        return await ing.collect([_row(aid)], client)
+    finally:
+        await ing.aclose()
+
+
+def _row(aid: uuid.UUID) -> AgentRow:
+    return AgentRow(aid, "an-agent", "Agent", None, None, None, None, None, {"k": "é"}, "application")
 
 
 async def _make_agent(session) -> uuid.UUID:
     aid = uuid.uuid4()
     await session.execute(
         text(
-            """
-            INSERT INTO agents (id, slug, name, discovered_via, eligibility_status)
-            VALUES (:id, :slug, :name, 'github_search', 'admitted')
-            """
+            "INSERT INTO agents (id, slug, name, discovered_via, eligibility_status) "
+            "VALUES (:id, :slug, 'agent', 'github_search', 'admitted')"
         ),
-        {"id": aid, "slug": f"a-{aid.hex[:6]}", "name": "agent"},
+        {"id": aid, "slug": f"a-{aid.hex[:6]}"},
     )
     await session.commit()
     return aid
 
 
-async def _signals(session, agent_id, source: SignalSource) -> list[float]:
+async def _signals(session, aid) -> list[float]:
     rows = await session.execute(
-        text(
-            """
-            SELECT value FROM signals
-            WHERE agent_id = :aid AND source = CAST(:src AS signal_source)
-            ORDER BY captured_at ASC
-            """
-        ),
-        {"aid": agent_id, "src": source.value},
+        text("SELECT value FROM signals WHERE agent_id = :a ORDER BY captured_at"), {"a": aid}
     )
     return [float(r[0]) for r in rows]
 
 
-async def _events(session, agent_id, kind: str) -> int:
-    return (
+async def _spikes(session, aid) -> list[dict]:
+    rows = await session.execute(
+        text("SELECT payload FROM events WHERE agent_id = :a AND kind = 'signal_spike'"),
+        {"a": aid},
+    )
+    return [r[0] for r in rows]
+
+
+@pytest_asyncio.fixture
+async def seeded(real_redis):
+    """Redis that already knows the past values (the normal state)."""
+    await real_redis.set(queue.SEEDED, "yes")
+    return real_redis
+
+
+async def test_reading_waits_in_the_queue_then_is_stored_once(session, seeded):
+    aid = await _make_agent(session)
+    stats = await _collect(seeded, aid, 100.0)
+    assert (stats["written"], stats["changed"], stats["spiked"]) == (1, 0, 0)
+    assert await _signals(session, aid) == []
+
+    assert await queue.flush(session, seeded) == {"stored": 1, "repeats": 0, "left": 0}
+    assert await _signals(session, aid) == [100.0]
+    await queue.flush(session, seeded)
+    assert await _signals(session, aid) == [100.0]
+
+
+async def test_unchanged_reading_is_dropped(session, seeded):
+    aid = await _make_agent(session)
+    await _collect(seeded, aid, 0.1234567)  # stored at 6 decimals
+    stats = await _collect(seeded, aid, 0.1234567, minutes=5)
+    assert (stats["written"], stats["deduped"]) == (0, 1)
+
+
+async def test_every_change_between_windows_is_kept(session, seeded):
+    aid = await _make_agent(session)
+    for i, v in enumerate((10.0, 11.0, 12.0)):
+        await _collect(seeded, aid, v, minutes=i)
+    await queue.flush(session, seeded)
+    assert await _signals(session, aid) == [10.0, 11.0, 12.0]
+
+
+async def test_change_is_announced_before_it_is_stored(seeded):
+    aid = uuid.uuid4()
+    pubsub = seeded.pubsub()
+    await pubsub.subscribe("events.global", "events.agent.an-agent")
+    await _collect(seeded, aid, 50.0)
+    await _collect(seeded, aid, 200.0, minutes=5)
+    got = []
+    for _ in range(40):
+        m = await pubsub.get_message(ignore_subscribe_messages=True, timeout=0.05)
+        if m:
+            got.append((m["channel"], json.loads(m["data"])))
+    await pubsub.aclose()
+    on_global = [m for c, m in got if c == "events.global"]
+    assert [m.get("tick", m["kind"]) for m in on_global] == ["initial", "change", "signal_spike"]
+    assert on_global[2]["multiplier"] == 4.0
+    assert len([m for c, m in got if c == "events.agent.an-agent"]) == 3
+
+
+async def test_spike_is_stored_as_an_event(session, seeded):
+    aid = await _make_agent(session)
+    await _collect(seeded, aid, 50.0)
+    await _collect(seeded, aid, 200.0, minutes=5)
+    await queue.flush(session, seeded)
+    (spike,) = await _spikes(session, aid)
+    assert (spike["prior"], spike["value"]) == (50.0, 200.0)
+
+
+async def test_zero_to_one_is_not_a_spike(session, seeded):
+    aid = await _make_agent(session)
+    await _collect(seeded, aid, 0.0)
+    assert (await _collect(seeded, aid, 1.0, minutes=5))["spiked"] == 0
+
+
+async def test_failed_store_keeps_the_queue_and_retry_does_not_double(session, seeded, monkeypatch):
+    """The commit fails, then the process dies after a commit but before
+    clearing the queue. Neither loses nor repeats the reading."""
+    aid = await _make_agent(session)
+    await _collect(seeded, aid, 5.0)
+    await _collect(seeded, aid, 50.0, minutes=1)
+
+    async def broken_commit():
+        raise ConnectionError("database suspended")
+
+    with monkeypatch.context() as m:
+        m.setattr(session, "commit", broken_commit)
+        with pytest.raises(ConnectionError):
+            await queue.flush(session, seeded)
+    await session.rollback()
+    assert await seeded.xlen(queue.STREAM) == 2
+
+    class DiesBeforeDelete:
+        def __getattr__(self, name):
+            return getattr(seeded, name)
+
+        async def xdel(self, *a):
+            raise ConnectionError("killed")
+
+    with pytest.raises(ConnectionError):
+        await queue.flush(session, DiesBeforeDelete())
+    await queue.flush(session, seeded)
+    assert await _signals(session, aid) == [5.0, 50.0]
+    assert len(await _spikes(session, aid)) == 1
+
+
+async def test_deleted_agent_does_not_block_the_queue(session, seeded):
+    aid = await _make_agent(session)
+    await _collect(seeded, uuid.uuid4(), 1.0)
+    await _collect(seeded, aid, 2.0)
+    await queue.flush(session, seeded)
+    assert await _signals(session, aid) == [2.0]
+    assert await seeded.xlen(queue.STREAM) == 0
+
+
+async def test_wiped_redis_does_not_restore_known_values(session, real_redis):
+    """Without the memory of past values every reading looks new. The
+    store step compares with the database instead."""
+    same, moved = await _make_agent(session), await _make_agent(session)
+    for a in (same, moved):
         await session.execute(
             text(
-                "SELECT count(*) FROM events "
-                "WHERE agent_id = :id AND kind = CAST(:k AS event_kind)"
+                "INSERT INTO signals (id, captured_at, agent_id, source, value) "
+                "VALUES (gen_random_uuid(), now() - interval '1 day', :a, 'github_stars', 7)"
             ),
-            {"id": agent_id, "k": kind},
+            {"a": a},
         )
-    ).scalar_one()
+    await session.commit()
+    await _collect(real_redis, same, 7.0)
+    await _collect(real_redis, moved, 8.0)
+    assert (await queue.flush(session, real_redis))["repeats"] == 1
+    assert await _signals(session, same) == [7.0]
+    assert await _signals(session, moved) == [7.0, 8.0]
 
 
-def _channels_published(redis_client) -> list[str]:
-    return [c for c, _ in redis_client.published]
+async def test_reseed_follows_database_but_keeps_queued_values(session, real_redis):
+    stored, queued = await _make_agent(session), await _make_agent(session)
+    await real_redis.set(queue.SEEDED, "yesterday")
+    await _collect(real_redis, stored, 3.0)
+    await queue.flush(session, real_redis)
+    # A cleanup removes the row: the next reading must count as new.
+    await session.execute(text("DELETE FROM signals WHERE agent_id = :a"), {"a": stored})
+    await session.commit()
+    await _collect(real_redis, queued, 4.0)
+    assert await queue.reseed_if_due(session, real_redis)
+    assert not await queue.reseed_if_due(session, real_redis)
+    assert (await _collect(real_redis, stored, 3.0))["written"] == 1
+    assert (await _collect(real_redis, queued, 4.0))["deduped"] == 1
 
 
-def _payloads_for(redis_client, channel: str) -> list[dict]:
-    return [
-        json.loads(msg) for c, msg in redis_client.published if c == channel
+async def test_agent_cache_round_trip(real_redis):
+    assert await queue.cached_agents(real_redis) is None
+    row = _row(uuid.uuid4())
+    await queue.cache_agents(real_redis, [row])
+    assert await queue.cached_agents(real_redis) == [row]
+
+
+async def test_window_turn_stores_the_queue(session, settings_with_db, redis_url, seeded, monkeypatch):
+    """The whole ingestion turn, asked for the way scoring asks."""
+    from ingestion.window import handle_window
+    from ingestion.window_worker import serve
+
+    monkeypatch.setenv("REDIS_URL", redis_url)
+    aid = await _make_agent(session)
+    await _collect(seeded, aid, 9.0)
+    worker = asyncio.create_task(serve(redis_url, "ingestion", handle_window))
+    try:
+        late = {"id": "late", "deadline": 0}
+        await seeded.rpush("window:cmd:ingestion", json.dumps(late))
+        command = {"id": "w1", "deadline": datetime.now(UTC).timestamp() + 30}
+        await seeded.rpush("window:cmd:ingestion", json.dumps(command))
+        ack = await seeded.blpop(["window:ack:w1:ingestion"], timeout=30)
+    finally:
+        worker.cancel()
+    assert ack is not None
+    result = json.loads(ack[1])
+    assert result["ok"], result
+    assert (result["stored"], result["agents"]) == (1, 1)
+    assert await seeded.exists("window:worker:ingestion")
+    assert not await seeded.exists("window:ack:late:ingestion")
+    assert [a.id for a in await queue.cached_agents(seeded) or []] == [aid]
+
+
+def test_worker_copies_are_identical():
+    from pathlib import Path
+
+    apps = Path(__file__).resolve().parents[2]
+    copies = [
+        apps / "ingestion/src/ingestion/window_worker.py",
+        apps / "discovery/src/discovery/window_worker.py",
+        apps / "api/src/agenttape_api/window_worker.py",
     ]
-
-
-async def test_first_reading_writes_signal_no_spike(
-    session, settings_with_db, redis_client
-):
-    aid = await _make_agent(session)
-    now = datetime.now(UTC)
-    ing = _CannedIngestor(
-        settings_with_db,
-        [SignalReading(aid, SignalSource.GITHUB_STARS, 100.0, now)],
-    )
-    try:
-        stats = await ing.run(session, [], redis_client)
-    finally:
-        await ing.aclose()
-
-    assert stats == {
-        "fetched": 1, "written": 1, "spiked": 0, "changed": 0, "deduped": 0,
-    }
-    assert await _signals(session, aid, SignalSource.GITHUB_STARS) == [100.0]
-    assert await _events(session, aid, "signal_spike") == 0
-    # Publish recorded as initial on the global event channel.
-    payloads = _payloads_for(redis_client, "events.global")
-    assert any(p.get("tick") == "initial" for p in payloads)
-
-
-async def test_change_publishes_tick_no_spike(
-    session, settings_with_db, redis_client
-):
-    aid = await _make_agent(session)
-    now = datetime.now(UTC)
-    ing = _CannedIngestor(
-        settings_with_db,
-        [SignalReading(aid, SignalSource.GITHUB_STARS, 100.0, now)],
-    )
-    try:
-        await ing.run(session, [], redis_client)
-        ing._readings = [
-            SignalReading(
-                aid,
-                SignalSource.GITHUB_STARS,
-                150.0,
-                now + timedelta(minutes=5),
-            )
-        ]
-        stats = await ing.run(session, [], redis_client)
-    finally:
-        await ing.aclose()
-
-    assert stats["changed"] == 1
-    assert stats["spiked"] == 0
-    payloads = _payloads_for(redis_client, "events.global")
-    assert any(p.get("tick") == "change" for p in payloads)
-
-
-async def test_2x_jump_emits_signal_spike(
-    session, settings_with_db, redis_client
-):
-    aid = await _make_agent(session)
-    now = datetime.now(UTC)
-    ing = _CannedIngestor(
-        settings_with_db,
-        [SignalReading(aid, SignalSource.GITHUB_STARS, 50.0, now)],
-    )
-    try:
-        await ing.run(session, [], redis_client)
-        ing._readings = [
-            SignalReading(
-                aid,
-                SignalSource.GITHUB_STARS,
-                200.0,  # 4x
-                now + timedelta(minutes=5),
-            )
-        ]
-        stats = await ing.run(session, [], redis_client)
-    finally:
-        await ing.aclose()
-
-    assert stats["spiked"] == 1
-    assert await _events(session, aid, "signal_spike") == 1
-    spikes = [
-        p for p in _payloads_for(redis_client, "events.global")
-        if p.get("kind") == "signal_spike"
-    ]
-    assert spikes
-    assert spikes[-1]["multiplier"] == 4.0
-
-
-async def test_zero_to_one_is_not_a_spike(
-    session, settings_with_db, redis_client
-):
-    """The 0 -> 1 case: no real signal yet, never claim a spike."""
-    aid = await _make_agent(session)
-    now = datetime.now(UTC)
-    ing = _CannedIngestor(
-        settings_with_db,
-        [SignalReading(aid, SignalSource.GITHUB_STARS, 0.0, now)],
-    )
-    try:
-        await ing.run(session, [], redis_client)
-        ing._readings = [
-            SignalReading(
-                aid,
-                SignalSource.GITHUB_STARS,
-                1.0,  # would be infinite multiplier from 0
-                now + timedelta(minutes=5),
-            )
-        ]
-        stats = await ing.run(session, [], redis_client)
-    finally:
-        await ing.aclose()
-
-    assert stats["spiked"] == 0
-    assert await _events(session, aid, "signal_spike") == 0
+    assert len({c.read_bytes() for c in copies}) == 1

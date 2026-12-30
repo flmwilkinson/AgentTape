@@ -318,6 +318,7 @@ class FMLeaderboardsIngestor(Ingestor):
     name: ClassVar[str] = "fm_leaderboards"
     source: ClassVar[SignalSource] = SignalSource.BENCHMARK_SCORE
     tier: ClassVar[str] = "slow"
+    needs_database: ClassVar[bool] = True
 
     async def fetch(self, agents: list[AgentRow]) -> list[SignalReading]:
         # Not used — we override run() to write benchmark_results

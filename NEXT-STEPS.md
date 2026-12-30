@@ -1,11 +1,12 @@
 # Next steps for Fran
 
 What's left that only you can do (accounts, decisions), as of
-22 December 2026. Start at section 1: the server needs one more deploy.
+30 December 2026. Start at section 1: the database settings need to be
+changed **before 1 January**.
 
 | # | What | Where | Time | Status |
 |---|---|---|---|---|
-| 1 | Deploy the server and clean the listings | Contabo, over SSH | 30 min, mostly waiting | **To do.** Fixes wrong rankings and slow loading |
+| 1 | Database settings, then deploy the server | Neon, Vercel, server | 10 min from you | **To do before 1 Jan** |
 | 2 | AdSense: wait, then reapply | AdSense dashboard | 5 min, from mid-January | Waiting (rejected 8 Dec) |
 | 3 | Search Console and Bing | Google / Bing webmaster sites | 15 min | To do |
 | 4 | Build traffic and publish | Anywhere | Ongoing | To do |
@@ -13,31 +14,57 @@ What's left that only you can do (accounts, decisions), as of
 
 ---
 
-## 1. Deploy the server, then clean the listings
+## 1. Bring the database back, cheaply
 
-**Why it matters:** `juice`, a small repo, is the #2 agent. It was credited
-with 5.6 million weekly downloads of an unrelated npm package called
-"juice", and with every Bluesky post containing the word. Bluesky data
-started on 21 Dec, so the movers list has filled up with other
-ordinary-word names (assay, Maestro, SAGE, Trading). Do this before any
-Hacker News post.
+**What happened:** the database (Neon) cost about $128 in December,
+because the old code kept it awake all day. Your spending limit then
+switched it off on 27 December. It comes back on 1 January.
 
-- [ ] Deploy (commands below). The code is on `main`.
-- [ ] Preview the clean-up. It writes nothing:
+**What changed:** the new code collects data all the time but opens the
+database once an hour, for a few minutes. It keeps its own running
+estimate of the bill, and slows down or stops before $14 a month.
+
+### You, before 1 January
+
+- [ ] **Neon: cap the size.** Project AgentTape → Branches → your main
+      branch → Computes → Edit. Set the **maximum** (and minimum) to
+      **0.25 CU**. This matters most: until the new code is deployed, the
+      old code will start spending again on 1 January, and this cap keeps
+      that to about 65 cents a day.
+- [ ] **Neon: raise the spending limit** from $5 to **$15** a month.
+- [ ] **Vercel:** Project → Settings → Environment Variables. Add
+      `REVALIDATE_SECRET` with a long random password you make up. Keep it
+      for the next step, and don't paste it into a chat.
+- [ ] **Server:** add these lines to `/opt/agenttape/.env`, with the same
+      password on the second line:
+
+      SITE_REVALIDATE_URL=https://agenttape.com/api/revalidate
+      SITE_REVALIDATE_SECRET=<the same password>
+      NEON_MONTHLY_BUDGET_USD=14
+      NEON_COMPUTE_UNITS=0.25
+
+The Vercel and server steps only make new data show up sooner. Without
+them, pages refresh every 30 minutes instead.
+
+### Claude, once the database is back
+
+- [ ] Deploy the server from the `hourly-window` branch. It can't be done
+      while the database is off.
+- [ ] Check the first hourly window and the budget estimate.
+- [ ] Only then merge the pull request into `main`. **Don't merge it
+      sooner:** merging rebuilds the website, and while the API has no data
+      that would replace the good pages people see now with empty ones.
+- [ ] Preview the listings clean-up, which writes nothing, and show you
+      the list:
 
       docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.clean_listings
 
-- [ ] Read the list. If a package really does belong to its agent, add it to
-      `apps/discovery/scripts/seed_package_names.json` and the script will
-      leave it alone.
-- [ ] Run it again with `--apply`. It **permanently deletes** the download
-      readings of wrongly matched packages, and takes duplicate listings
-      out of the rankings (their pages keep working).
-- [ ] Check https://agenttape.com about an hour later. `juice` should have
-      dropped.
-
-The same deploy makes agent pages load faster: five API calls no longer
-rank every agent first.
+- [ ] After your OK, run it with `--apply`. It **permanently deletes** the
+      download readings of wrongly matched packages, and takes duplicate
+      listings out of the rankings (their pages keep working). This is
+      what fixes `juice`, a small repo ranked #2 because it was credited
+      with 5.6 million downloads of an unrelated package. Do it before any
+      Hacker News post.
 
 ### Previous deploy, 20 Dec
 
@@ -68,11 +95,14 @@ change `/opt/agenttape/.env` while a build is running, run
 `docker compose -f infra/cloud/docker-compose.cloud.yml up -d --force-recreate --no-deps <service>`
 afterwards: compose reads `.env` when the build starts, not when it ends.
 
+How the hourly window works, and how to check on it:
+`infra/cloud/README.md`, "The hourly database window".
+
 ### If something looks wrong
 
 Each scoring change can be switched off without a code change. Add the
-line to `/opt/agenttape/.env`, run the `up -d` line again, then
-`scoring.run recompute`:
+line to `/opt/agenttape/.env` and run the `up -d` line again. The next
+hourly window picks it up:
 
 | To undo | Add to `.env` |
 |---|---|

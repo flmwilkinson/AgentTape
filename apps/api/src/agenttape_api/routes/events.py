@@ -1,13 +1,11 @@
 """/events — paginated firehose for journalists."""
 from __future__ import annotations
 
-from typing import Annotated, cast
+from typing import cast
 
-from fastapi import APIRouter, Depends, Query
-from sqlalchemy.ext.asyncio import AsyncSession
+from fastapi import APIRouter, Query
 
-from agenttape_api import queries
-from agenttape_api.deps import get_session
+from agenttape_api.reader import ReaderDep
 from agenttape_api.schemas import EventOut, Page
 
 router = APIRouter(prefix="/events", tags=["events"])
@@ -15,7 +13,7 @@ router = APIRouter(prefix="/events", tags=["events"])
 
 @router.get("", response_model=Page[EventOut])
 async def list_events(
-    session: Annotated[AsyncSession, Depends(get_session)],
+    reader: ReaderDep,
     kind: str | None = Query(
         None,
         description=(
@@ -26,7 +24,7 @@ async def list_events(
     limit: int = Query(50, ge=1, le=200),
     offset: int = Query(0, ge=0),
 ) -> Page[EventOut]:
-    items, total = await queries.list_events(
-        session, kind=kind, limit=limit, offset=offset
+    items, total = await reader.list_events(
+        kind=kind, limit=limit, offset=offset
     )
     return Page[EventOut](items=cast("list[EventOut]", items), total=total, limit=limit, offset=offset)

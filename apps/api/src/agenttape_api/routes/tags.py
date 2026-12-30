@@ -1,14 +1,10 @@
 """/tags — taxonomy endpoint with counts."""
 from __future__ import annotations
 
-from typing import Annotated
-
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 from pydantic import BaseModel
-from sqlalchemy.ext.asyncio import AsyncSession
 
-from agenttape_api import queries
-from agenttape_api.deps import get_session
+from agenttape_api.reader import ReaderDep
 
 router = APIRouter(prefix="/tags", tags=["tags"])
 
@@ -22,7 +18,7 @@ class TagWithCount(BaseModel):
 
 @router.get("", response_model=list[TagWithCount])
 async def list_tags(
-    session: Annotated[AsyncSession, Depends(get_session)],
+    reader: ReaderDep,
 ) -> list[TagWithCount]:
-    rows = await queries.list_tags(session)
+    rows = await reader.list_tags()
     return [TagWithCount(**r) for r in rows]

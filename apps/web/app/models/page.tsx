@@ -2,12 +2,12 @@ import { ModelsBoard } from "@/components/models-board";
 import { fetchAllModels, type ModelRow } from "@/lib/models";
 
 // The foundation-model board. The list is fetched here on the server
-// and cached for 5 minutes, so visitors and crawlers get every model
+// and cached, so visitors and crawlers get every model
 // in the HTML instead of an empty board waiting on a ~3s API call from
 // the browser (which timed out at 2s and showed "0 today").
 //
 // Metadata lives in layout.tsx.
-export const revalidate = 300;
+export const revalidate = 1800;
 
 export default async function ModelsPage() {
   const BUILD = process.env.NEXT_PHASE === "phase-production-build";

@@ -13,6 +13,10 @@ Examples:
     python -m ingestion.run fast
     python -m ingestion.run github_stars
     python -m ingestion.run all
+    python -m ingestion.run flush
+
+Collecting only fills the Redis queue. ``flush`` does what the hourly
+database window does: store the queue and run the manipulation checks.
 """
 from __future__ import annotations
 
@@ -24,10 +28,9 @@ import sys
 from typing import Any
 
 from ingestion.config import get_settings
-from ingestion.db import session_factory
 from ingestion.scheduler import run_tier
-from ingestion.sources.base import load_admitted_agents, open_redis
 from ingestion.tiers import INGESTOR_BY_NAME, TIERS, TierName
+from ingestion.window import handle_window
 
 logging.basicConfig(
     level=logging.INFO,
@@ -37,21 +40,7 @@ log = logging.getLogger("ingestion.run")
 
 
 async def _run_one_source(name: str) -> dict[str, Any]:
-    settings = get_settings()
-    cls = INGESTOR_BY_NAME[name]
-    redis_client = await open_redis(settings)
-    try:
-        async with session_factory()() as session:
-            agents = await load_admitted_agents(session)
-        ing = cls(settings)
-        try:
-            async with session_factory()() as session:
-                stats = await ing.run(session, agents, redis_client)
-            return {"ingestor": name, "agents": len(agents), **stats}
-        finally:
-            await ing.aclose()
-    finally:
-        await redis_client.aclose()
+    return await run_tier(get_settings(), name, [INGESTOR_BY_NAME[name]])
 
 
 async def _run_one_tier(name: str) -> dict[str, Any]:
@@ -70,7 +59,7 @@ async def _run_all_tiers() -> dict[str, Any]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="ingestion.run")
     targets = [
-        TierName.FAST, TierName.MEDIUM, TierName.SLOW, "all",
+        TierName.FAST, TierName.MEDIUM, TierName.SLOW, "all", "flush",
         *sorted(INGESTOR_BY_NAME),
     ]
     parser.add_argument(
@@ -80,7 +69,9 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if args.target == "all":
+    if args.target == "flush":
+        result = asyncio.run(handle_window({}))
+    elif args.target == "all":
         result = asyncio.run(_run_all_tiers())
     elif args.target in TIERS:
         result = asyncio.run(_run_one_tier(args.target))

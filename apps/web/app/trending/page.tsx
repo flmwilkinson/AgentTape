@@ -5,7 +5,7 @@ import { TrendingBoard } from "@/components/trending-board";
 // page's HTML. It used to be fetched by the browser on every visit, hit
 // a 2s limit against a 3-6s API call, and show "No movers match".
 // Metadata lives in layout.tsx.
-export const revalidate = 300;
+export const revalidate = 1800;
 
 export default async function TrendingPage() {
   let initial: Mover[] | null = null;

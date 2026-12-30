@@ -3,7 +3,7 @@ import { SectorsBoard } from "@/components/sectors-board";
 
 // Server-rendered default view (see app/trending/page.tsx for why).
 // Metadata lives in layout.tsx.
-export const revalidate = 300;
+export const revalidate = 1800;
 
 export default async function SectorsPage() {
   let initial: Awaited<ReturnType<typeof api.sectors>> | null = null;

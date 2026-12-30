@@ -2,8 +2,9 @@
 #
 # Self-contained (does NOT layer onto infra/docker-compose.yml). Postgres
 # is intentionally absent — Neon hosts it off-box, accessed via
-# DATABASE_URL. Redis still runs here because it's ephemeral pubsub
-# plumbing where the few-millisecond local-host latency matters.
+# DATABASE_URL. Redis runs here: it holds the live ticker, the queue
+# and the read data, so Neon only wakes for one short window an hour
+# (see README.md, "The hourly database window").
 #
 # Usage:
 #   cd /opt/agenttape
@@ -16,11 +17,19 @@
 
 services:
   # --------------------------------------------------------------- redis
-  # Pubsub bus. Ephemeral — no volume, no backups. If it restarts, the
-  # next signal write within 5 minutes refills any state we'd cared about.
+  # Live ticker bus, plus two things that must survive a restart: the
+  # queue of readings waiting for the hourly database window, and the
+  # read data the website is served from. Hence the volume and the
+  # append-only file (at most one second of writes lost in a crash).
+  # noeviction: a full Redis must refuse writes, never drop the queue.
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    command:
+      ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec",
+       "--maxmemory", "2gb", "--maxmemory-policy", "noeviction"]
+    volumes:
+      - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -73,6 +82,22 @@ services:
       retries: 10
       start_period: 20s
 
+  # --------------------------------------------------------------- snapshotter
+  # Builds the data the api and realtime serve, once per database window.
+  # Same image as the api, separate process: a slow or failed build can't
+  # affect live requests.
+  snapshotter:
+    image: agenttape-api
+    env_file: ../../.env
+    environment:
+      REDIS_URL: redis://redis:6379/0
+    command: ["python", "-m", "agenttape_api.snapshot.worker"]
+    depends_on:
+      redis: { condition: service_healthy }
+      migrate: { condition: service_completed_successfully }
+    restart: unless-stopped
+    init: true
+
   # --------------------------------------------------------------- realtime
   realtime:
     build:
@@ -114,7 +139,8 @@ services:
     init: true
 
   # --------------------------------------------------------------- ingestion
-  # APScheduler runs FAST (5 min) and MEDIUM (1 h) tiers in-process.
+  # APScheduler runs FAST (5 min) and MEDIUM (1 h) tiers in-process,
+  # into the Redis queue; the hourly window stores them.
   # SLOW tier is invoked once a day by the host's systemd timer (see
   # cloud-init.sh) using `docker compose run --rm slow-tier`. APScheduler's
   # misfire-grace lost runs whenever the host slept past the grace
@@ -200,5 +226,6 @@ services:
       - scoring
 
 volumes:
+  redis_data:
   caddy_data:
   caddy_config:

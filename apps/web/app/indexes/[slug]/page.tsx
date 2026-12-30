@@ -14,10 +14,9 @@ import { ScoringChangeNote } from "@/components/scoring-change-note";
 import { crossesScoringChange } from "@/lib/scoring-change";
 import { WatchToggle } from "@/components/watch-toggle";
 
-// 5-minute ISR. Cached HTML keeps serving when the backend is slow or
-// unreachable. Trade-off: a 5-minute lag on composite moves vs a hard
-// outage when Hetzner blips.
-export const revalidate = 300;
+// Cached; see app/agents/[slug]. Cached HTML keeps serving when the backend is slow or
+// unreachable.
+export const revalidate = 1800;
 
 // Render on first visit, then ISR-cache (same reasoning as
 // agents/[slug]). These used to be pre-built at deploy, but the page
