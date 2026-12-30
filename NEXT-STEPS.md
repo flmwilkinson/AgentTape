@@ -10,7 +10,7 @@ changed **before 1 January**.
 | 2 | AdSense: wait, then reapply | AdSense dashboard | 5 min, from mid-January | Waiting (rejected 8 Dec) |
 | 3 | Search Console and Bing | Google / Bing webmaster sites | 15 min | To do |
 | 4 | Build traffic and publish | Anywhere | Ongoing | To do |
-| 5 | Decisions for Claude | Reply in a session | 2 min | 3 of 5 done; 2 waiting on you |
+| 5 | Decisions for Claude | Reply in a session | 2 min | 4 waiting on you |
 
 ---
 
@@ -28,9 +28,9 @@ estimate of the bill, and slows down or stops before $14 a month.
 
 - [ ] **Neon: cap the size.** Project AgentTape → Branches → your main
       branch → Computes → Edit. Set the **maximum** (and minimum) to
-      **0.25 CU**. This matters most: until the new code is deployed, the
-      old code will start spending again on 1 January, and this cap keeps
-      that to about 65 cents a day.
+      **0.25 CU**, and check that scale to zero is on. This matters most:
+      even if the database never slept, this cap keeps the bill under
+      about $20 a month.
 - [ ] **Neon: raise the spending limit** from $5 to **$15** a month.
 - [ ] **Vercel:** Project → Settings → Environment Variables. Add
       `REVALIDATE_SECRET` with a long random password you make up. Keep it
@@ -43,28 +43,47 @@ estimate of the bill, and slows down or stops before $14 a month.
       NEON_MONTHLY_BUDGET_USD=14
       NEON_COMPUTE_UNITS=0.25
 
-The Vercel and server steps only make new data show up sooner. Without
-them, pages refresh every 30 minutes instead.
+- [ ] **OpenRouter key:** create one at https://openrouter.ai/keys (no
+      credit needed) and add `OPENROUTER_API_KEY=...` to
+      `/opt/agenttape/.env`. It feeds the model traffic figures. Without
+      it, old traffic readings stop counting after 14 days.
+
+The website password only makes new data show up sooner. Without it,
+pages refresh every 30 minutes instead.
 
 ### Claude, once the database is back
 
-- [ ] Deploy the server from the `hourly-window` branch. It can't be done
-      while the database is off.
-- [ ] Check the first hourly window and the budget estimate.
-- [ ] Only then merge the pull request into `main`. **Don't merge it
-      sooner:** merging rebuilds the website, and while the API has no data
-      that could replace the good pages people see now with empty ones.
-- [ ] Preview the listings clean-up, which writes nothing, and show you
-      the list:
+The server has run the hourly code since 30 December. The newer scoring
+and discovery code adds a database column (migration 0016), so it can
+only be switched on once the database is back.
+
+- [ ] Deploy the latest `hourly-window` branch to the server.
+- [ ] Check the first hourly window, the budget estimate, and that
+      `https://api.agenttape.com/ready` says it reads from the snapshot.
+- [ ] Only then merge pull request #4 into `main`, and switch the server
+      to `main`. **Don't merge it sooner:** merging rebuilds the website,
+      and while the API has no data that could replace the good pages
+      people see now with empty ones.
+- [ ] Preview three clean-ups. Each prints a list and writes nothing:
 
       docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.clean_listings
+      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.audit_listings
+      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.seed_closed_source
 
-- [ ] After your OK, run it with `--apply`. It **permanently deletes** the
-      download readings of wrongly matched packages, and takes duplicate
-      listings out of the rankings (their pages keep working). This is
-      what fixes `juice`, a small repo ranked #2 because it was credited
-      with 5.6 million downloads of an unrelated package. Do it before any
-      Hacker News post.
+- [ ] After you have read each list and said OK, run it with `--apply`:
+      - `clean_listings` **permanently deletes** the download readings of
+        wrongly matched packages and takes duplicates out of the rankings.
+        This fixes `juice`, a small repo ranked #2 because it was credited
+        with an unrelated package's 5.6 million downloads. Do it before any
+        Hacker News post.
+      - `audit_listings` takes listings that aren't agents out of the
+        rankings. Their pages keep working.
+      - `seed_closed_source` adds closed-source agents such as GitHub
+        Copilot and Devin.
+- [ ] A day later, and then about once a month, go through the popular
+      projects the rules couldn't decide on. This never touches Neon:
+
+      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m discovery.review
 
 ### Previous deploy, 20 Dec
 
@@ -203,6 +222,13 @@ This is what Google means by "user interest" and "consistent presence".
 
 Reply "yes" or "no" to any of these in a session and Claude will do it.
 
+- [ ] **Vercel plan:** if the site is on the free Hobby plan, its terms
+      allow non-commercial use only. Showing ads needs Pro, at $20 a month.
+      Decide before reapplying to AdSense.
+- [ ] **Publish the ratings and usage article.** Held in
+      `docs/articles/top-rated-vs-most-used-ai-models.mdx`, off the site.
+      Its traffic figures need redoing from OpenRouter's official feed
+      first, which needs the API key.
 - [x] **Remove the mypy / OpenTelemetry article.** Done 20 Dec: moved
       off the site to `docs/articles/`.
 - [x] **Hide jailbreak-tool pages from Google.** Done 20 Dec: AI
