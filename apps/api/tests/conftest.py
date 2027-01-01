@@ -12,6 +12,7 @@ import os
 import sys
 from collections.abc import AsyncIterator, Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 import pytest_asyncio
@@ -117,3 +118,30 @@ def settings_with_db(migrated_db: PostgresContainer, monkeypatch):
     db_session._engine = None
     db_session._session_factory = None
     return None
+
+
+@pytest.fixture(scope="session")
+def redis_url() -> Iterator[str]:
+    """A real Redis: the queue depends on streams and transactions."""
+    from testcontainers.core.container import DockerContainer
+    from testcontainers.core.waiting_utils import wait_for_logs
+
+    c = DockerContainer("redis:7-alpine").with_exposed_ports(6379)
+    c.start()
+    try:
+        wait_for_logs(c, "Ready to accept connections", timeout=30)
+        yield f"redis://{c.get_container_host_ip()}:{c.get_exposed_port(6379)}/0"
+    finally:
+        c.stop()
+
+
+@pytest_asyncio.fixture
+async def real_redis(redis_url: str) -> AsyncIterator[Any]:
+    import redis.asyncio as redis_async
+
+    client = redis_async.from_url(redis_url, decode_responses=True)
+    await client.flushdb()
+    try:
+        yield client
+    finally:
+        await client.aclose()

@@ -9,6 +9,16 @@ const withMDX = createMDX({
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // The changelog page became a section of the methodology page.
+  async redirects() {
+    return [
+      {
+        source: "/methodology/changelog",
+        destination: "/methodology#changes",
+        permanent: true,
+      },
+    ];
+  },
   transpilePackages: ["@agenttape/shared"],
   // Tell Next that .mdx files are routable / importable as pages and
   // components. We don't actually route any /pages/*.mdx — the only

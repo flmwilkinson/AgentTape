@@ -233,8 +233,8 @@ export async function generateMetadata({
   };
 }
 
-// 5-minute ISR. SEO landings stay visible during backend outages.
-export const revalidate = 300;
+// Cached. SEO landings stay visible during backend outages.
+export const revalidate = 1800;
 
 export default async function SectorLandingPage({
   params,

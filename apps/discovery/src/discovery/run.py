@@ -2,7 +2,7 @@
 
 Examples:
 
-    python -m discovery.run github_search
+    python -m discovery.run github_new
     python -m discovery.run promoter
     python -m discovery.run all
 
@@ -16,10 +16,14 @@ import logging
 import sys
 from typing import Any
 
+import redis.asyncio as redis_async
+
 from discovery.config import get_settings
 from discovery.db import session_factory
 from discovery.promoter import run_promoter
 from discovery.scouts import ALL_SCOUTS, SCOUT_BY_NAME, Scout
+from discovery.scouts.base import insert_candidates
+from discovery.vet import vet
 
 logging.basicConfig(
     level=logging.INFO,
@@ -31,12 +35,19 @@ log = logging.getLogger("discovery.run")
 async def _run_scout(scout_cls: type[Scout]) -> dict[str, Any]:
     settings = get_settings()
     scout = scout_cls(settings)
+    redis_client: Any = redis_async.from_url(settings.redis_url, decode_responses=True)
     try:
+        seen, keep = 0, []
+        async for batch in scout.batches():
+            seen += len(batch)
+            keep += await vet(redis_client, scout._http, settings, batch)
         async with session_factory()() as session:
-            inserted = await scout.run(session)
-        return {"scout": scout_cls.name, "inserted": inserted}
+            inserted = await insert_candidates(session, keep)
+            await session.commit()
+        return {"scout": scout_cls.name, "seen": seen, "to_list": len(keep), "new": inserted}
     finally:
         await scout.aclose()
+        await redis_client.aclose()
 
 
 async def _run_promoter() -> dict[str, Any]:

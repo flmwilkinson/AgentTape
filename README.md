@@ -2,9 +2,9 @@
 
 A live, autonomously-populated stock-index-style tracker for AI agents.
 
-We do **not** seed agents manually. The `discovery` service continuously scans
-GitHub, Hugging Face, MCP registries, package managers, arXiv, and Hacker News
-and admits new agents automatically. Signals (stars, downloads, benchmarks,
+The `discovery` service continuously scans
+GitHub, MCP registries, package managers, arXiv, and Hacker News and admits new
+agents automatically. A hand-checked list makes sure well-known ones are in. Signals (stars, downloads, benchmarks,
 mentions) are pulled on a tiered cadence and streamed to the UI over WebSockets
 so the index "ticks" in near real-time.
 

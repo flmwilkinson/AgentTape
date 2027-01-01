@@ -1,15 +1,52 @@
 # AgentTape architecture
 
-## No seed list
+## Finding agents
 
-AgentTape's product is *autonomous discovery* of AI agents — not a curated
-catalog. A seed list would bias the index toward whatever the maintainers
-already knew; the value proposition is the opposite: surface things you
-haven't heard of yet, the moment they start to matter. The `discovery`
-service continuously sweeps GitHub, Hugging Face, MCP registries, package
-managers (npm/PyPI), arXiv, and Hacker News. Candidates that pass
-admission criteria go straight into the live index. `make seed` is
-deliberately a no-op so nobody gets in the habit of hand-feeding it.
+`discovery` answers two questions: what is out there, and is it an agent?
+Until December 2026 it got both wrong. Its GitHub searches read 30 results
+each and stopped after 200 in total, projects were judged on whatever
+scrap of text came with them, and a rejection was for good. OpenHands,
+Aider, Goose and about 60 other well-known agents were missing, while
+model files, courses and reading lists were listed.
+
+**What is out there** (`apps/discovery/src/discovery/scouts/`)
+
+- `github_sweep`, daily: every GitHub project with 500 or more stars that
+  mentions agents or MCP in its name, description or topics, and with
+  2,000 or more that mentions them in its readme or is an assistant.
+  GitHub returns at most 1,000 results per search, so it walks down by
+  star count.
+- `github_new`, every 30 minutes: projects created in the last 7 or 30
+  days that people have started to notice.
+- `known_projects`, daily: the hand-checked list, looked up by name.
+- npm, PyPI, MCP registries, arXiv and Hacker News, for what the GitHub
+  searches don't reach.
+
+**Is it an agent?**
+
+1. `vet.py` looks up anything it hasn't judged before, 50 projects per
+   request, and fetches the readme when the description doesn't settle it.
+2. `listing.py` decides. We list agents, frameworks for building agents,
+   and MCP servers. Tools *for* agents, skill packs, courses, reading
+   lists, benchmarks, forks and archived projects stay out. Projects with
+   under 10 stars, with many stars and almost no forks, or new and named
+   like a famous agent, wait and are looked at again.
+3. `known_projects.json` holds hand-checked answers and overrules the
+   rules.
+4. Only what passes goes to the database. `promoter.py` lists the most
+   popular first, 50 per update. A project rejected in the past is
+   reopened when it passes.
+
+Answers are remembered in Redis for 1 to 30 days. Raise `RULES` in
+`listing.py` after changing a rule and everything is judged again.
+
+**How we notice a miss.** `python -m discovery.review` prints two lists,
+from Redis only: apps with heavy OpenRouter traffic that match no listing,
+and projects with 10,000 or more stars that the rules can't place. Settle
+them in `openrouter_apps.json` or `known_projects.json`.
+`tests/labelled_projects.jsonl` has about 300 real projects sorted by hand,
+and the tests fail if a rule change starts missing agents or letting other
+things in.
 
 ## Three ingestion tiers
 

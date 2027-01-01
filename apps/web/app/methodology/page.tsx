@@ -1,37 +1,15 @@
-import { execSync } from "node:child_process";
-import path from "node:path";
 import Link from "next/link";
 
 export const metadata = {
   title: "Methodology",
   alternates: { canonical: "/methodology" },
   description:
-    "How AgentTape finds, scores and ranks AI agents and models: what goes into the score, the exact formulas, and what the score can't tell you.",
+    "How AgentTape scores AI agents and models: what is measured, the formulas, what the score leaves out, and when the formula changed.",
 };
-
-// Resolve the methodology page's last commit timestamp at build time.
-// `git log -1 --format=%cI` gives an ISO-8601 string. We try git
-// because file mtime on Vercel is the build time, not the meaningful
-// "when was this rule last changed" answer.
-function lastRevisedISO(): string | null {
-  try {
-    const here = path.dirname(__filename);
-    const stdout = execSync('git log -1 --format=%cI -- "page.tsx"', {
-      cwd: here,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    return stdout || null;
-  } catch {
-    return null;
-  }
-}
-
-const LAST_REVISED = lastRevisedISO();
 
 // Everything on this page describes apps/scoring/src/scoring/compute.py
 // and config.py. Change them together. Say what the scorer does now;
-// what it used to do belongs in the changelog.
+// past versions belong in "When the formula changed".
 const PILLARS: {
   name: string;
   question: string;
@@ -55,10 +33,10 @@ const PILLARS: {
     question: "Do people use it?",
     modelWeight: "20%",
     model:
-      "OpenRouter token traffic (40%), GitHub repos that name the model (25%), Hugging Face downloads (15%), mentions in news, Hacker News, Bluesky and GitHub (20%).",
+      "OpenRouter token traffic (40%, counted only when it raises the score), GitHub repos that name the model (25%), Hugging Face downloads (15%), mentions in news, Hacker News, Bluesky and GitHub (20%).",
     agentWeight: "40%",
     agent:
-      "Installs from PyPI, npm, crates.io, Docker or Hugging Face (45%), mentions (25%), GitHub stars (20%), a listing in the MCP registry (10%).",
+      "Installs from PyPI, npm, crates.io, Docker or Hugging Face (45%), mentions (25%), GitHub stars (20%), a listing in the MCP registry (10%). OpenRouter token traffic is added when it raises the score.",
   },
   {
     name: "Community",
@@ -82,7 +60,7 @@ const PILLARS: {
     name: "Momentum",
     question: "Is it growing?",
     modelWeight: "10%",
-    model: "Seven-day change in traffic, downloads and mentions, plus Google Trends.",
+    model: "Seven-day change in downloads and mentions, plus Google Trends.",
     agentWeight: "10%",
     agent:
       "Seven-day change in stars, installs, citations and mentions, plus releases and Google Trends.",
@@ -97,6 +75,7 @@ const CONTENTS: [string, string][] = [
   ["discovery", "How things get listed"],
   ["manipulation", "Fake stars and other gaming"],
   ["indexes", "Indexes"],
+  ["changes", "When the formula changed"],
   ["check", "Check our work"],
 ];
 
@@ -107,10 +86,9 @@ export default function MethodologyPage() {
         How the score works
       </h1>
       <p className="editorial mt-5 text-lg leading-relaxed text-muted-foreground md:text-xl">
-        Every AI agent and model on AgentTape gets an AgentScore from 0 to
-        100. It is a weighted average of public measurements, worked out by
-        code anyone can read. No person picks or adjusts a score, and nobody
-        can pay for one.
+        Every AI agent and model gets an AgentScore from 0 to 100. It is a
+        weighted average of public measurements, calculated by open-source
+        code. Nobody adjusts scores by hand, and they can&apos;t be bought.
       </p>
 
       <nav aria-label="Contents" className="mt-8 border-y border-border py-4">
@@ -166,8 +144,19 @@ export default function MethodologyPage() {
           Most agents have no benchmark results, and new models have no track
           record. A pillar with no data shows as <strong>Unrated</strong> and
           counts at three quarters of the typical (median) score for that
-          pillar. Counting it as zero would punish anything new; counting it as
-          average would reward having no data.
+          pillar.
+        </p>
+        <p>
+          Closed-source agents have no public repository, so there are no
+          stars, contributors or issue times to read. For them, a pillar we
+          can&apos;t measure counts as the full median. If we can only see minor
+          signs of use, the rest of Adoption is filled in at the median too.
+        </p>
+        <p>
+          OpenRouter publishes traffic only for its busiest models and apps, and
+          many products never send traffic through it. So traffic can raise an
+          Adoption score and can&apos;t lower one. A product with none is scored
+          on everything else.
         </p>
 
         <H2 id="formulas">The formulas</H2>
@@ -180,12 +169,11 @@ export default function MethodologyPage() {
         </p>
         <H3>Model quality</H3>
         <p>
-          For each benchmark, we take the share of other models it beats. Quality is the
-          average of those percentiles. Beating strong models on a hard test
-          counts for more than a high mark on a test everyone passes. A model
-          needs three benchmarks for a full rating; each one short of three
-          counts as an average result, so one lucky score can&apos;t top the
-          board.
+          For each benchmark, we take the share of other models it beats.
+          Quality is the average of those percentiles. A model needs three
+          benchmarks for a full rating, and each one missing counts as the
+          50th percentile. The Artificial Analysis Intelligence Index is enough
+          for a full rating by itself, because it combines many tests.
         </p>
         <H3>Value for money</H3>
         <Formula>{`value = clamp(100 + 50 × log₁₀(P* / P), 0, 100)
@@ -234,13 +222,35 @@ P* = the cheapest price among models of equal or better Quality (within 2 points
 
         <H2 id="discovery">How things get listed</H2>
         <p>
-          Software searches GitHub, Hugging Face, npm, PyPI, arXiv, Hacker News
-          and MCP registries for agents, and reads the OpenRouter catalogue for
-          models. A candidate gets points for using a language model, describing
-          itself as an agent, having some users, being maintained and being
-          packaged for install. Enough points and it is listed automatically.
-          Archived repos are rejected. Listing means we found it, not that we
-          recommend it.
+          Once a day software reads every GitHub project with 500 or more stars
+          that mentions agents, assistants or MCP. Every half hour it looks for
+          new ones that people have started to use. It also watches npm, PyPI,
+          arXiv, Hacker News and MCP registries, and reads the OpenRouter
+          catalogue for models.
+        </p>
+        <p>
+          Each project is then judged on how it describes itself, including its
+          readme if the short description isn&apos;t enough. We list three
+          things: agents, frameworks for building agents, and MCP servers. We
+          leave out reading lists, courses, prompt and skill packs, benchmarks,
+          model files, tools made for agents to use, copies of other projects
+          and archived projects.
+        </p>
+        <p>
+          It also needs at least 10 stars. A project with plenty of stars and
+          almost no forks waits, and so does a new one that shares its name with
+          a well-known agent, because fake copies of popular agents look like
+          that.
+        </p>
+        <p>
+          To catch what the software misses, we check well-known projects by hand
+          and compare our list with the apps that send the most traffic through
+          OpenRouter. Popular projects the software can&apos;t place go to a
+          person. Being listed doesn&apos;t mean we recommend something.
+        </p>
+        <p>
+          Closed-source products such as Devin and GitHub Copilot have no public
+          code to find, so we add those by hand.
         </p>
 
         <H2 id="manipulation">Fake stars and other gaming</H2>
@@ -254,8 +264,8 @@ P* = the cheapest price among models of equal or better Quality (within 2 points
           </li>
         </ul>
         <p>
-          The agent&apos;s page shows the flag and the reason. A flag is a
-          warning, not a verdict, and expires 14 days after it last triggered.
+          The agent&apos;s page shows the flag and the reason. Flags expire 14
+          days after they last triggered.
         </p>
 
         <H2 id="indexes">Indexes</H2>
@@ -272,34 +282,55 @@ P* = the cheapest price among models of equal or better Quality (within 2 points
           .
         </p>
 
+        <H2 id="changes">When the formula changed</H2>
+        <p>
+          A change moves every score at once, so don&apos;t compare scores from
+          before and after one.
+        </p>
+        <H3>1 January 2027</H3>
+        <ul className="list-disc space-y-2 pl-6">
+          <li>
+            New models were marked down because few benchmarks had covered them
+            yet. The Artificial Analysis index is now enough for a full Quality
+            rating.
+          </li>
+          <li>
+            We fixed an error that had stored some models&apos; prices as their
+            scores on six benchmarks, including GPQA and AIME.
+          </li>
+          <li>
+            OpenRouter traffic now counts for agents as well as models, and
+            closed-source agents are scored as described above.
+          </li>
+        </ul>
+        <H3>20 December 2026</H3>
+        <ul className="list-disc space-y-2 pl-6">
+          <li>
+            For models, Quality went from 35% to 45% and Efficiency from 20% to
+            10%.
+          </li>
+          <li>
+            Efficiency now compares a model with the cheapest equally good one,
+            not with a fixed price.
+          </li>
+          <li>Model Community scores now use LMArena votes and open-model builds.</li>
+          <li>
+            Missing data counts at three quarters of the median. It used to
+            count as zero.
+          </li>
+          <li>The six indexes rose 6 to 12 points as a result.</li>
+        </ul>
+
         <H2 id="check">Check our work</H2>
         <p>
           Every agent and model page has a CSV of the raw measurements. The{" "}
           <Ext href="https://github.com/flmwilkinson/AgentTape/blob/main/apps/scoring/src/scoring/compute.py">
             scoring code
           </Ext>{" "}
-          is open, including every anchor and weight, and the{" "}
-          <Link href="/methodology/changelog" className="text-primary hover:underline">
-            changelog
-          </Link>{" "}
-          lists each change to it. If something looks wrong,{" "}
+          is open, including every anchor and weight. If something looks wrong,{" "}
           <Ext href="https://github.com/flmwilkinson/AgentTape/issues">tell us</Ext>.
         </p>
       </section>
-
-      {LAST_REVISED && (
-        <p className="mt-12 border-t border-border pt-6 text-xs text-muted-foreground">
-          Last revised{" "}
-          <time dateTime={LAST_REVISED}>
-            {new Date(LAST_REVISED).toLocaleDateString("en-GB", {
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-            })}
-          </time>
-          .
-        </p>
-      )}
     </article>
   );
 }

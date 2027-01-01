@@ -90,6 +90,7 @@ const ANCHORS: Record<string, number> = {
   google_trends_score: 30,
   // Migration 0008 anchors.
   openrouter_token_volume_30d: 100_000_000,
+  openrouter_app_tokens_30d: 100_000_000,
   github_first_response_hours_30d: 24,
   // Migration 0010 — tech-news mentions (GDELT). Anchor bumped from
   // 5 to 30 when GDELT replaced the 7-feed RSS scan as the primary
@@ -114,6 +115,7 @@ const APPLICATION_PILLARS = {
     "docker_pulls_30d",
     "crates_downloads_90d",
     "news_mentions_30d",
+    "openrouter_app_tokens_30d",
   ],
   quality: [
     "benchmark_score",
@@ -178,7 +180,6 @@ const FOUNDATION_MODEL_PILLARS = {
     "mastodon_mentions_7d",
     "github_mentions_7d",
     "google_trends_score",
-    "openrouter_token_volume_30d",
   ],
   // COMMUNITY_GROUPS_FOUNDATION_MODEL in compute.py: LMArena voters,
   // and builders on the open weights.
@@ -196,6 +197,7 @@ const SOURCE_LABELS: Record<string, string> = {
   github_first_response_hours_30d: "Median first-response hours (30d)",
   github_repos_using_model: "GitHub repos using this model",
   openrouter_token_volume_30d: "OpenRouter tokens (30d)",
+  openrouter_app_tokens_30d: "OpenRouter tokens sent (30d)",
   hf_downloads_30d: "HF downloads (30d)",
   hf_likes: "HF likes",
   hf_trending_rank: "HF trending rank",
@@ -249,6 +251,10 @@ function applicabilityFor(source: string, agent: AgentDetail): boolean {
       return Boolean(agent.package_names && (agent.package_names as Record<string, unknown>).pypi);
     case "arxiv_citations":
       return Boolean(agent.arxiv_ids && agent.arxiv_ids.length > 0);
+    // Only the busiest apps on OpenRouter are published, so a missing
+    // reading isn't one we're waiting for.
+    case "openrouter_app_tokens_30d":
+      return false;
     case "mcp_registry_listed":
       return agent.discovered_via === "mcp_registry";
     // Benchmark, HN/Reddit/Bluesky/SO/PH mentions: applicable to

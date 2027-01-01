@@ -1,0 +1,16 @@
+{
+  "_README": "OpenRouter app name -> GitHub owner/name, or our slug for a product without a public repo. Add a name only after checking on openrouter.ai/apps that the app is that project. null means checked and not an agent we list. Busy names that are missing from here are shown by python -m discovery.review.",
+  "apps": {
+    "Hermes Agent": "hermes-agent",
+    "pi": "pi",
+    "Claude Code": "claude-code",
+    "Codex": "codex",
+    "DeepSeek Harness": "deepseek-harness",
+    "omp": "oh-my-pi",
+    "Cline": "cline",
+    "Kilo Code": "Kilo-Org/kilocode",
+    "Strix": "usestrix/strix",
+    "OpenClaw": "openclaw/openclaw",
+    "OpenHands": "OpenHands/OpenHands"
+  }
+}

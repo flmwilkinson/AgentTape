@@ -50,6 +50,7 @@ const SIGNAL_PILLAR: Record<string, Pillar> = {
   crates_downloads_90d: "adoption",
   wikipedia_views_30d: "adoption",
   openrouter_token_volume_30d: "adoption",
+  openrouter_app_tokens_30d: "adoption",
 
   // quality — anything benchmark / citation shaped
   benchmark_score: "quality",

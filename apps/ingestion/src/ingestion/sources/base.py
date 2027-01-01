@@ -2,10 +2,10 @@
 
 Each ingestor implements ``fetch`` (one batch of readings for a list of
 admitted agents) and ``normalize`` (turn the upstream payload into a
-list of :class:`SignalReading`). The base class handles ``persist``:
-the append-only INSERT into ``signals``, the spike check against the
-prior reading, and the Redis pub/sub fan-out — so individual sources
-never have to think about that plumbing.
+list of :class:`SignalReading`). ``collect`` hands them to
+``ingestion.queue``, which dedupes, checks for spikes, announces changes
+on Redis pub/sub and queues them for the next database window — so
+individual sources never have to think about that plumbing.
 """
 from __future__ import annotations
 
@@ -66,6 +66,10 @@ class Ingestor(ABC):
     name: ClassVar[str]
     source: ClassVar[SignalSource]
     tier: ClassVar[str]  # "fast" | "medium" | "slow"
+    # True for ingestors that match and write benchmark tables
+    # themselves. They implement ``run`` instead of ``fetch`` and are
+    # held back until the next database window.
+    needs_database: ClassVar[bool] = False
 
     def __init__(
         self, settings: Settings, http: httpx.AsyncClient | None = None
@@ -90,148 +94,62 @@ class Ingestor(ABC):
         fields (e.g. github ingestors skip agents with no github_repo).
         """
 
-    async def run(
-        self, session: AsyncSession, agents: list[AgentRow], redis_client: Any
-    ) -> dict[str, int]:
-        """One pass: fetch, persist (with spike detection), publish events."""
+    async def collect(self, agents: list[AgentRow], redis_client: Any) -> dict[str, int]:
+        """One pass: fetch, then queue what changed. No database."""
+        from ingestion.queue import enqueue
+
         try:
             readings = await self.fetch(agents)
         except Exception:  # noqa: BLE001 — one bad source can't kill the tier
             log.exception("ingestor %s fetch failed", self.name)
             return {"fetched": 0, "written": 0, "spiked": 0, "changed": 0}
-
-        # Slug-by-id lookup so publishers can address `events.agent.<slug>`
-        # without an extra DB round-trip per tick.
-        slug_by_id = {a.id: a.slug for a in agents}
-
-        written, spiked, changed, deduped = 0, 0, 0, 0
-        for r in readings:
-            slug = slug_by_id.get(r.agent_id)
-            prior = await _last_value(session, r.agent_id, r.source)
-
-            # Dedupe on value. The fast tier polls every hour and many
-            # signals don't change between ticks (github_stars on a
-            # quiet repo, hf_likes that hasn't moved, etc.). Without
-            # this guard we used to write a row per tick regardless,
-            # which filled the Neon free tier in 11 days. Now we only
-            # INSERT when the value actually changed. The "latest"
-            # reading is still queryable (it's just the last row
-            # actually written) and the captured_at timestamp marks
-            # when the value last *changed*, which is what spike
-            # detection and the trend chart actually want.
-            if prior is not None and prior == r.value:
-                deduped += 1
-                continue
-
-            await session.execute(
-                text(
-                    """
-                    INSERT INTO signals (id, captured_at, agent_id, source, value)
-                    VALUES (gen_random_uuid(), :ts, :aid, CAST(:src AS signal_source), :val)
-                    """
-                ),
-                {
-                    "ts": r.captured_at,
-                    "aid": r.agent_id,
-                    "src": r.source.value,
-                    "val": r.value,
-                },
-            )
-            written += 1
-
-            if prior is None:
-                # First reading: tick the dashboard but don't claim it's a spike.
-                await _publish_tick(redis_client, r, prior, slug, kind="initial")
-                continue
-
-            if prior != r.value:
-                changed += 1
-                await _publish_tick(redis_client, r, prior, slug, kind="change")
-
-            # Spike: > N× prior and prior > 0 (avoid 0→1 false positives).
-            if (
-                prior > 0
-                and r.value >= prior * self.settings.spike_multiplier
-            ):
-                spiked += 1
-                await _record_spike(session, redis_client, r, prior, slug)
-
-        await session.commit()
-        log.info(
-            "ingestor %s: %d readings, %d written, %d changed, %d deduped, %d spiked",
-            self.name,
-            len(readings),
-            written,
-            changed,
-            deduped,
-            spiked,
+        stats = await enqueue(
+            redis_client,
+            readings,
+            {a.id: a.slug for a in agents},
+            spike_multiplier=self.settings.spike_multiplier,
         )
-        return {
-            "fetched": len(readings),
-            "written": written,
-            "spiked": spiked,
-            "changed": changed,
-            "deduped": deduped,
-        }
+        log.info("ingestor %s: %s", self.name, stats)
+        return stats
+
+    async def run(
+        self, session: AsyncSession, agents: list[AgentRow], redis_client: Any
+    ) -> dict[str, int]:
+        """Fetch and store in one go. Only for ``needs_database`` ingestors."""
+        raise NotImplementedError(f"{self.name} collects through the queue")
 
 
 # ---------------------------------------------------------------- helpers
 
 
-async def _last_value(
-    session: AsyncSession, agent_id: UUID, source: SignalSource
-) -> float | None:
-    """The most recent prior value for (agent, source), or None."""
-    result = await session.execute(
-        text(
-            """
-            SELECT value
-            FROM signals
-            WHERE agent_id = :aid AND source = CAST(:src AS signal_source)
-            ORDER BY captured_at DESC
-            LIMIT 1
-            """
-        ),
-        {"aid": agent_id, "src": source.value},
-    )
-    row = result.first()
-    return float(row[0]) if row else None
-
-
-async def _publish_tick(
-    redis_client: Any,
+def tick_messages(
     r: SignalReading,
     prior: float | None,
     slug: str | None,
-    kind: str,
-) -> None:
-    msg = {
-        "kind": "signal_changed",
-        "tick": kind,
-        "agent_id": str(r.agent_id),
-        "agent_slug": slug,
-        "source": r.source.value,
-        "value": r.value,
-        "prior": prior,
-        "captured_at": r.captured_at.isoformat(),
-    }
-    body = json.dumps(msg)
-    try:
-        await redis_client.publish("events.global", body)
-        if slug:
-            await redis_client.publish(f"events.agent.{slug}", body)
-    except Exception as e:  # noqa: BLE001
-        log.warning("redis publish (tick) failed: %s", e)
+    spike: dict[str, Any] | None = None,
+) -> list[tuple[str, str]]:
+    """(channel, body) pairs announcing a changed reading live, and the
+    spike it caused."""
+    messages: list[dict[str, Any]] = [
+        {
+            "kind": "signal_changed",
+            "tick": "initial" if prior is None else "change",
+            "agent_id": str(r.agent_id),
+            "agent_slug": slug,
+            "source": r.source.value,
+            "value": r.value,
+            "prior": prior,
+            "captured_at": r.captured_at.isoformat(),
+        }
+    ]
+    if spike is not None:
+        messages.append(spike)
+    channels = ["events.global", *([f"events.agent.{slug}"] if slug else [])]
+    return [(c, body) for body in map(json.dumps, messages) for c in channels]
 
 
-async def _record_spike(
-    session: AsyncSession,
-    redis_client: Any,
-    r: SignalReading,
-    prior: float,
-    slug: str | None,
-) -> None:
-    payload = {
+def spike_payload(r: SignalReading, prior: float, slug: str | None) -> dict[str, Any]:
+    return {
         "kind": "signal_spike",
         "agent_id": str(r.agent_id),
         "agent_slug": slug,
@@ -241,22 +159,6 @@ async def _record_spike(
         "multiplier": (r.value / prior) if prior else None,
         "captured_at": r.captured_at.isoformat(),
     }
-    await session.execute(
-        text(
-            """
-            INSERT INTO events (id, kind, agent_id, payload)
-            VALUES (gen_random_uuid(), CAST('signal_spike' AS event_kind), :aid, CAST(:p AS jsonb))
-            """
-        ),
-        {"aid": r.agent_id, "p": json.dumps(payload)},
-    )
-    body = json.dumps(payload)
-    try:
-        await redis_client.publish("events.global", body)
-        if slug:
-            await redis_client.publish(f"events.agent.{slug}", body)
-    except Exception as e:  # noqa: BLE001
-        log.warning("redis publish (spike) failed: %s", e)
 
 
 async def load_admitted_agents(session: AsyncSession) -> list[AgentRow]:

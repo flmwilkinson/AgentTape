@@ -162,10 +162,9 @@ async def run_integrity_checks(
 ) -> dict[str, int]:
     """Re-evaluate manipulation rules over every admitted agent.
 
-    Cheap to run on every medium-tier tick: each rule is one query to
-    grab the most recent and 24h-ago values from the partitioned
-    ``signals`` table, both of which hit the (agent_id, source,
-    captured_at DESC) index.
+    Runs once per database window. All the readings the rules need are
+    loaded up front, one query per kind of lookup, rather than eight
+    queries per agent.
     """
     settings = settings or Settings()
     rows = (
@@ -180,10 +179,11 @@ async def run_integrity_checks(
     ).all()
 
     now = datetime.now(UTC)
+    readings = await _load_readings(session, now)
     flagged = 0
     for agent_id, entity_kind, existing in rows:
         kind = entity_kind or "application"
-        flags = await _evaluate_for_agent(session, agent_id, settings, entity_kind=kind)
+        flags = evaluate(readings, agent_id, settings, entity_kind=kind)
         merged, new_rules = merge_flags(
             existing,
             flags,
@@ -263,31 +263,39 @@ def _age_days(captured_at: Any, now: datetime) -> float:
     return (now - ts).total_seconds() / 86400
 
 
-async def _evaluate_for_agent(
-    session: AsyncSession,
+@dataclass
+class Readings:
+    """Values the rules compare, keyed by (agent, source)."""
+
+    latest: dict[tuple[UUID, str], float]
+    day_ago: dict[tuple[UUID, str], float]
+    recent_hn: dict[UUID, list[float]]
+
+
+def evaluate(
+    readings: Readings,
     agent_id: UUID,
     settings: Settings,
     *,
     entity_kind: str = "application",
 ) -> list[Flag]:
-    exempt = EXEMPT_RULES.get(entity_kind, frozenset())
-    stars_now = await _latest(session, agent_id, SignalSource.GITHUB_STARS)
-    stars_24h_ago = await _value_at(
-        session, agent_id, SignalSource.GITHUB_STARS, hours=24
-    )
-    contributors = await _latest(session, agent_id, SignalSource.GITHUB_CONTRIBUTORS)
-    commits_7d = await _latest(session, agent_id, SignalSource.GITHUB_COMMITS_7D)
-    hf_now = await _latest(session, agent_id, SignalSource.HF_DOWNLOADS_30D)
-    hf_24h_ago = await _value_at(
-        session, agent_id, SignalSource.HF_DOWNLOADS_30D, hours=24
-    )
+    def latest(source: SignalSource) -> float | None:
+        return readings.latest.get((agent_id, source.value))
+
+    def day_ago(source: SignalSource) -> float | None:
+        return readings.day_ago.get((agent_id, source.value))
+
+    stars_now = latest(SignalSource.GITHUB_STARS)
+    stars_24h_ago = day_ago(SignalSource.GITHUB_STARS)
+    contributors = latest(SignalSource.GITHUB_CONTRIBUTORS)
+    commits_7d = latest(SignalSource.GITHUB_COMMITS_7D)
+    hf_now = latest(SignalSource.HF_DOWNLOADS_30D)
+    hf_24h_ago = day_ago(SignalSource.HF_DOWNLOADS_30D)
     hn_now: float | None = None
     hn_recent: list[float] = []
-    if "coordinated_hn_posting" not in exempt:
-        hn_now = await _latest(session, agent_id, SignalSource.HN_MENTIONS_7D)
-        hn_recent = await _recent_values(
-            session, agent_id, SignalSource.HN_MENTIONS_7D, limit=10
-        )
+    if "coordinated_hn_posting" not in EXEMPT_RULES.get(entity_kind, frozenset()):
+        hn_recent = readings.recent_hn.get(agent_id, [])
+        hn_now = hn_recent[0] if hn_recent else None
 
     flags: list[Flag] = []
     if stars_now is not None:
@@ -324,65 +332,55 @@ async def _evaluate_for_agent(
 # ---------------------------------------------------------------- queries
 
 
-async def _latest(
-    session: AsyncSession, agent_id: UUID, source: SignalSource
-) -> float | None:
-    r = await session.execute(
-        text(
-            """
-            SELECT value FROM signals
-            WHERE agent_id = :aid AND source = CAST(:src AS signal_source)
-            ORDER BY captured_at DESC
-            LIMIT 1
-            """
-        ),
-        {"aid": agent_id, "src": source.value},
+_VALUES_SQL = """
+    SELECT a.id AS agent_id, src.name AS source, v.value::float AS value
+    FROM agents a
+    CROSS JOIN unnest(CAST(:sources AS text[])) AS src(name)
+    CROSS JOIN LATERAL (
+        SELECT s.value FROM signals s
+        WHERE s.agent_id = a.id
+          AND s.source = CAST(src.name AS signal_source)
+          AND s.captured_at <= :cutoff
+        ORDER BY s.captured_at DESC LIMIT :n
+    ) v
+    WHERE a.eligibility_status = 'admitted'
+"""
+
+
+async def _load_readings(session: AsyncSession, now: datetime) -> Readings:
+    async def values(
+        sources: list[SignalSource], cutoff: datetime, n: int = 1
+    ) -> list[Any]:
+        rows = await session.execute(
+            text(_VALUES_SQL),
+            {"sources": [s.value for s in sources], "cutoff": cutoff, "n": n},
+        )
+        return list(rows)
+
+    # A day ahead, so a slightly fast clock can't hide the newest reading.
+    ahead = now + timedelta(days=1)
+    latest = await values(
+        [
+            SignalSource.GITHUB_STARS,
+            SignalSource.GITHUB_CONTRIBUTORS,
+            SignalSource.GITHUB_COMMITS_7D,
+            SignalSource.HF_DOWNLOADS_30D,
+        ],
+        ahead,
     )
-    row = r.first()
-    return float(row[0]) if row else None
-
-
-async def _value_at(
-    session: AsyncSession, agent_id: UUID, source: SignalSource, hours: int
-) -> float | None:
-    """Closest reading at-or-before now-hours."""
-    cutoff = datetime.now(UTC) - timedelta(hours=hours)
-    r = await session.execute(
-        text(
-            """
-            SELECT value FROM signals
-            WHERE agent_id = :aid
-              AND source = CAST(:src AS signal_source)
-              AND captured_at <= :cutoff
-            ORDER BY captured_at DESC
-            LIMIT 1
-            """
-        ),
-        {"aid": agent_id, "src": source.value, "cutoff": cutoff},
+    day_ago = await values(
+        [SignalSource.GITHUB_STARS, SignalSource.HF_DOWNLOADS_30D],
+        now - timedelta(hours=24),
     )
-    row = r.first()
-    return float(row[0]) if row else None
-
-
-async def _recent_values(
-    session: AsyncSession,
-    agent_id: UUID,
-    source: SignalSource,
-    *,
-    limit: int,
-) -> list[float]:
-    r = await session.execute(
-        text(
-            """
-            SELECT value FROM signals
-            WHERE agent_id = :aid AND source = CAST(:src AS signal_source)
-            ORDER BY captured_at DESC
-            LIMIT :n
-            """
-        ),
-        {"aid": agent_id, "src": source.value, "n": limit},
+    recent_hn: dict[UUID, list[float]] = {}
+    # Newest first within each agent (the lateral's order).
+    for r in await values([SignalSource.HN_MENTIONS_7D], ahead, n=10):
+        recent_hn.setdefault(r.agent_id, []).append(float(r.value))
+    return Readings(
+        latest={(r.agent_id, r.source): float(r.value) for r in latest},
+        day_ago={(r.agent_id, r.source): float(r.value) for r in day_ago},
+        recent_hn=recent_hn,
     )
-    return [float(row[0]) for row in r]
 
 
 # ---------------------------------------------------------------- persist

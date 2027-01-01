@@ -268,280 +268,76 @@ async def test_arxiv_mentions_counts_entries():
 # ---------------------------------------------------------------- benchmarks
 
 
-async def test_benchmarks_emits_per_benchmark_and_mean():
-    """fetch() must populate both outputs from one pass:
+def _llm_stats(*rows: tuple[str, str, str], headings: str = "# Model Score Size Cost") -> str:
+    """An llm-stats table. Each row is (model, score, cost)."""
+    head = "".join(f"<th><button>{h}</button></th>" for h in headings.split())
+    body = "".join(
+        f"<tr><td>{i}</td><td><a>{model}</a><div>OpenAI</div></td>"
+        f"<td><button>{score}</button></td><td>—</td><td>{cost}</td></tr>"
+        for i, (model, score, cost) in enumerate(rows, 1)
+    )
+    return f"<table><tr>{head}</tr>{body}</table>"
 
-    - ``_per_benchmark`` (side store, consumed by run() to write
-      benchmark_results rows) — one hit per (agent, site) match
-    - return value: one SignalReading per agent whose value is the
-      mean of normalised per-benchmark scores. The mean preserves
-      the existing dedupe + spike machinery on the signals table
-      and matches what _agent_benchmark_score does at pillar time,
-      so the two views stay numerically consistent.
-    """
-    settings = Settings()
-    a = _agent(slug="acme-agent", entity_kind="application")
 
+async def _benchmark_scores(a: AgentRow, **pages: str) -> tuple[list[float], dict[str, float]]:
     def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        # Match the agent on two per-benchmark llm-stats pages with
-        # different scores. Other pages return 404 (silently skipped).
-        if "/benchmarks/gpqa" in url:
-            return httpx.Response(
-                200,
-                text="<table><tr><td>acme-agent</td><td>80.0%</td></tr></table>",
-            )
-        if "/benchmarks/humaneval" in url:
-            return httpx.Response(
-                200,
-                text="<table><tr><td>acme-agent</td><td>60.0%</td></tr></table>",
-            )
-        return httpx.Response(404)
+        page = pages.get(str(request.url).rsplit("/", 1)[-1])
+        return httpx.Response(200, text=page) if page else httpx.Response(404)
 
-    ing = BenchmarksIngestor(settings, http=_client(handler))
+    ing = BenchmarksIngestor(Settings(), http=_client(handler))
     try:
         readings = await ing.fetch([a])
     finally:
         await ing.aclose()
-
-    assert len(readings) == 1
-    r = readings[0]
-    assert r.source == SignalSource.BENCHMARK_SCORE
-    # Mean of normalised (max_score=100 → percentages used as-is): 70.0
-    assert r.value == pytest.approx(70.0)
-
-    by_slug = {hit.site.slug: hit.score for hit in ing._per_benchmark}
-    assert by_slug == {"gpqa-diamond": 80.0, "humaneval": 60.0}
+    return [r.value for r in readings], {h.site.slug: h.score for h in ing._per_benchmark}
 
 
-async def test_benchmarks_ignores_version_digits_in_model_name():
-    """Regression test for the prod bug where the legacy first-number
-    extractor returned ``5`` from ``GPT-5`` cells and ``4.5`` from
-    ``Claude Opus 4-5`` cells — making every llm-stats subpage scrape
-    return version digits instead of real scores.
-
-    The fix is cell-based: walk <td> cells right-to-left, pick the
-    rightmost cell that parses to a score-shaped value. The name
-    cell (which contains the version) is rejected because its text
-    has no standalone score-shaped number — the version digits are
-    welded to word characters via hyphens.
-    """
-    # Real-shape FM agent — search_tokens() will derive "gpt-5" etc.
-    a = _agent(
-        slug="openai-gpt-5",
+def _gpt(slug: str, name: str) -> AgentRow:
+    return _agent(
+        slug=f"openai-{slug}",
+        name=f"OpenAI: {name}",
         entity_kind="foundation_model",
         github_repo=None,
-        facts={
-            "openrouter_id": "openai/gpt-5",
-            "display_name": "GPT-5",
-        },
+        facts={"openrouter_id": f"openai/{slug}"},
     )
 
-    settings = Settings()
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        # llm-stats-shaped row: model in first cell, $price cells, score last.
-        # Pre-fix: regex grabbed "5" from "gpt-5". Post-fix: walks cells,
-        # rightmost is "78.4%" → returns 78.4.
-        if "/benchmarks/gpqa" in url:
-            return httpx.Response(
-                200,
-                text=(
-                    "<table><tr>"
-                    "<td>OpenAI: GPT-5</td>"
-                    "<td>$2.00</td><td>$10.00</td>"
-                    "<td>78.4%</td>"
-                    "</tr></table>"
-                ),
-            )
-        return httpx.Response(404)
-
-    ing = BenchmarksIngestor(settings, http=_client(handler))
-    try:
-        readings = await ing.fetch([a])
-    finally:
-        await ing.aclose()
-
-    assert len(readings) == 1
-    assert readings[0].value == pytest.approx(78.4)
-    by_slug = {hit.site.slug: hit.score for hit in ing._per_benchmark}
-    assert by_slug == {"gpqa-diamond": 78.4}
-
-
-async def test_benchmarks_picks_largest_score_over_parameter_count():
-    """Regression for the largest-in-range fix. Within a score-only
-    cell with multiple numbers (e.g. ``"1024 · 92.3"``), the extractor
-    must pick the largest score-shaped value in [1, 100].
-
-    The cell content is intentionally numeric-dominant (no model name)
-    so the strict cell extractor accepts it — the name lives in its
-    own cell, which is the correct real-world shape.
-    """
-    a = _agent(
-        slug="openai-gpt-5",
-        entity_kind="foundation_model",
-        github_repo=None,
-        facts={"openrouter_id": "openai/gpt-5", "display_name": "GPT-5"},
+async def test_benchmarks_stores_each_score_and_their_mean():
+    values, by_site = await _benchmark_scores(
+        _gpt("gpt-5", "GPT-5"),
+        gpqa=_llm_stats(("GPT-5", "0.800", "—")),
+        humaneval=_llm_stats(("GPT-5", "60.0%", "—")),
     )
-    settings = Settings()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        if "/benchmarks/humaneval" in url:
-            # Multi-cell row matching real llm-stats structure. The
-            # score cell has two numbers (sample size + score) — the
-            # extractor picks the largest in-range.
-            return httpx.Response(
-                200,
-                text=(
-                    "<table><tr>"
-                    "<td>1</td>"
-                    "<td>OpenAI GPT-5</td>"
-                    "<td>1024 92.3</td>"
-                    "</tr></table>"
-                ),
-            )
-        return httpx.Response(404)
-
-    ing = BenchmarksIngestor(settings, http=_client(handler))
-    try:
-        readings = await ing.fetch([a])
-    finally:
-        await ing.aclose()
-
-    assert len(readings) == 1
-    # Score cell "1024 92.3" — strict extractor: 1024 filtered out,
-    # 92.3 in [1, 100] → returns 92.3.
-    assert readings[0].value == pytest.approx(92.3)
+    assert by_site == {"gpqa-diamond": 80.0, "humaneval": 60.0}
+    assert values == [pytest.approx(70.0)]
 
 
-async def test_benchmarks_rejects_version_digits_in_name_cell():
-    """Regression for the prod name-cell leak. The right-to-left cell
-    walk used to fall through empty score cells into the name cell and
-    extract the model's version digit as a score. Every Claude Opus 4.5
-    row on llm-stats wrote ``score=4.50`` because cells were:
-
-        [1] [name="Claude Opus 4.5 Anthropic"] [score=""] [—] [—]
-
-    Walking right-to-left, the empty/— cells matched nothing, the
-    walk fell through to the name cell, and "4.5" inside the model
-    name was extracted as the score. Fix: ``strict=True`` rejects
-    cells with >2 alphabetic characters.
-    """
-    a = _agent(
-        slug="anthropic-claude-opus-4-5",
-        entity_kind="foundation_model",
-        github_repo=None,
-        facts={
-            "openrouter_id": "anthropic/claude-opus-4-5",
-            "display_name": "Claude Opus 4.5",
-        },
+async def test_benchmarks_reads_the_score_and_not_the_price():
+    """The row as published on 1 January 2027. We had stored 40."""
+    _, by_site = await _benchmark_scores(
+        _gpt("gpt-6.3-astra", "GPT-6.3 Astra"),
+        gpqa=_llm_stats(("GPT-6.3 Astra", "0.966", "$ 8.00 / $ 40.00")),
     )
-    settings = Settings()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        if "/benchmarks/humaneval" in url:
-            # Empty score cell — model has no real benchmark result.
-            # Should yield NO reading, not the version digit "4.5".
-            return httpx.Response(
-                200,
-                text=(
-                    "<table><tr>"
-                    "<td>1</td>"
-                    "<td>Claude Opus 4.5 Anthropic</td>"
-                    "<td></td><td>—</td><td>—</td>"
-                    "</tr></table>"
-                ),
-            )
-        return httpx.Response(404)
-
-    ing = BenchmarksIngestor(settings, http=_client(handler))
-    try:
-        readings = await ing.fetch([a])
-    finally:
-        await ing.aclose()
-
-    # Pre-fix: returned SignalReading(value=4.5) from the name cell.
-    # Post-fix: empty score cell + rejected name cell = no reading.
-    assert readings == []
+    assert by_site == {"gpqa-diamond": 96.6}
 
 
-async def test_benchmarks_handles_llmstats_fractional_scores():
-    """Regression for the second prod follow-on bug: llm-stats publishes
-    scores as 0-1 fractions, not 0-100 percentages. The prod row for
-    GPT-5 on HumanEval looked exactly like this:
-
-        cells = ["4", "GPT-5 OpenAI", "0.934", "—", "—", "—", ""]
-
-    Pre-fix extractor rejected 0.934 (below the [1, 100] floor) and
-    fell through to the rank cell "4", returning 4.0. Fix accepts
-    decimals in [0, 100] and auto-scales fractions (anything <= 1.5)
-    by 100.
-    """
-    a = _agent(
-        slug="openai-gpt-5",
-        entity_kind="foundation_model",
-        github_repo=None,
-        facts={"openrouter_id": "openai/gpt-5", "display_name": "GPT-5"},
-    )
-    settings = Settings()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if "/benchmarks/humaneval" in str(request.url):
-            return httpx.Response(
-                200,
-                text=(
-                    "<table><tr>"
-                    "<td>4</td>"
-                    "<td>GPT-5 OpenAI</td>"
-                    "<td>0.934</td>"
-                    "<td>—</td><td>—</td><td>—</td><td></td>"
-                    "</tr></table>"
-                ),
-            )
-        return httpx.Response(404)
-
-    ing = BenchmarksIngestor(settings, http=_client(handler))
-    try:
-        readings = await ing.fetch([a])
-    finally:
-        await ing.aclose()
-
-    assert len(readings) == 1
-    # Pre-fix: returned 4.0 (the rank). Post-fix: 0.934 * 100 = 93.4.
-    assert readings[0].value == pytest.approx(93.4)
+async def test_benchmarks_does_not_borrow_a_sibling_models_score():
+    page = _llm_stats(("GPT-5.2 Pro", "0.990", "—"), ("GPT-5.2", "0.924", "—"))
+    _, by_site = await _benchmark_scores(_gpt("gpt-5.2", "GPT-5.2"), gpqa=page)
+    assert by_site == {"gpqa-diamond": 92.4}
+    _, by_site = await _benchmark_scores(_gpt("gpt-5", "GPT-5"), gpqa=page)
+    assert by_site == {}
 
 
-async def test_benchmarks_skips_agent_with_no_hits():
-    """An agent that doesn't appear on any leaderboard page emits
-    no signal reading and no per-benchmark hits — the ingestor must
-    under-emit rather than fabricate."""
-    settings = Settings()
-    # No github_repo on purpose — the default fixture's "example/agent"
-    # tail-segment ("agent") would token-match "other-agent" below and
-    # mask the empty-result case we're testing for.
-    a = _agent(
-        slug="nobody-knows-me",
-        github_repo=None,
-        entity_kind="application",
-    )
+@pytest.mark.parametrize("score", ["—", "", "0", "125", "4 of 5"])
+async def test_benchmarks_skips_a_score_it_cannot_read(score):
+    page = _llm_stats(("GPT-5", score, "$ 1.25 / $ 10.00"))
+    assert await _benchmark_scores(_gpt("gpt-5", "GPT-5"), gpqa=page) == ([], {})
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        # Page returns 200 but doesn't contain our agent's tokens.
-        return httpx.Response(
-            200, text="<table><tr><td>other-agent</td><td>99.0%</td></tr></table>"
-        )
 
-    ing = BenchmarksIngestor(settings, http=_client(handler))
-    try:
-        readings = await ing.fetch([a])
-    finally:
-        await ing.aclose()
-
-    assert readings == []
-    assert ing._per_benchmark == []
+async def test_benchmarks_skips_a_table_without_a_score_column():
+    page = _llm_stats(("GPT-5", "0.9", "$ 1.25"), headings="# Model Rating Size Cost")
+    assert await _benchmark_scores(_gpt("gpt-5", "GPT-5"), gpqa=page) == ([], {})
 
 
 # --------------------------------------------------------- fm_leaderboards
@@ -1072,21 +868,129 @@ def test_repos_using_model_query_uses_bare_model_id():
 # ------------------------------------------------------- openrouter usage
 
 
-def test_openrouter_tokens_in_window_plain_and_escaped():
-    from datetime import date
+CATALOGUE = {"data": [
+    {"id": "acme/one", "name": "Acme: One", "canonical_slug": "acme/one-20261101"},
+    {"id": "acme/one:free", "name": "Acme: One (free)", "canonical_slug": "acme/one-20261101"},
+    {"id": "acme/two", "name": "Acme: Two", "canonical_slug": "acme/two-20261201"},
+]}
 
-    from ingestion.sources.openrouter_usage import tokens_in_window
 
-    rows = ('[{"date":"2026-09-24 00:00:00","total_prompt_tokens":100,'
-            '"total_completion_tokens":10,"variant":"standard"},'
-            '{"date":"2026-08-01 00:00:00","total_prompt_tokens":999,'
-            '"total_completion_tokens":1}]')
-    plain = 'junk"top_apps":[{"x":[1]}],"top_apps_chart":' + rows + ',"more":1'
-    escaped = 'self.__next_f.push("' + plain.replace('"', '\\"') + '")'
-    cutoff = date(2026, 9, 1)
-    assert tokens_in_window(plain, cutoff) == 110
-    assert tokens_in_window(escaped, cutoff) == 110
-    assert tokens_in_window("<html>no chart</html>", cutoff) is None
+def _openrouter(request: httpx.Request) -> httpx.Response:
+    if request.url.path == "/api/v1/models":
+        return httpx.Response(200, json=CATALOGUE)
+    assert request.headers["Authorization"] == "Bearer k"
+    if request.url.path.endswith("/rankings-daily"):
+        day = lambda d, m, t: {"date": d, "model_permaslug": m, "total_tokens": t}  # noqa: E731
+        return httpx.Response(200, json={"data": [
+            day("2026-12-21", "acme/one-20261101", "9007199254740993"),
+            day("2026-12-22", "acme/one-20261101", "7"),
+            day("2026-12-22", "acme/one-20261101:free", "5"),
+            day("2026-12-22", "other", "999"),
+        ], "meta": {"version": "v1"}})
+    if request.url.params["offset"] != "0":
+        return httpx.Response(200, json={"data": []})
+    app = lambda i, n, t: {"rank": i, "app_id": i, "app_name": n, "total_tokens": t}  # noqa: E731
+    return httpx.Response(200, json={"data": [
+        app(1, "Claude Code", "900"), app(2, "pi", "800"),
+        app(3, "Some New App", "700"), app(4, "PI", "3"),
+    ]})
+
+
+async def test_openrouter_model_traffic_from_the_data_api():
+    from ingestion.sources.openrouter_usage import OpenRouterTokenVolume30dIngestor
+
+    def fm(slug, oid):
+        return _agent(slug=slug, entity_kind="foundation_model", facts={"openrouter_id": oid})
+
+    one, free, two = (fm("a", "acme/one"), fm("b", "acme/one:free"), fm("c", "acme/two"))
+    async with _client(_openrouter) as http:
+        out = await OpenRouterTokenVolume30dIngestor(
+            Settings(openrouter_api_key="k"), http=http
+        ).fetch([one, free, two, _agent()])
+    # acme/two never made the daily top 50: no reading, which is not a zero.
+    assert {r.agent_id: r.value for r in out} == {
+        one.id: float(9007199254740993 + 7), free.id: 5.0,
+    }
+
+
+async def test_openrouter_app_traffic_matches_only_the_checked_names():
+    from ingestion.sources.openrouter_usage import OpenRouterAppTokens30dIngestor
+
+    cc, pi, other = _agent(slug="claude-code"), _agent(slug="pi"), _agent(slug="some-new-app")
+    async with _client(_openrouter) as http:
+        out = await OpenRouterAppTokens30dIngestor(
+            Settings(openrouter_api_key="k"), http=http
+        ).fetch([cc, pi, other])
+    # Two apps call themselves pi; the busier counts, not the sum.
+    assert {r.agent_id: r.value for r in out} == {cc.id: 900.0, pi.id: 800.0}
+
+
+async def test_openrouter_credits_the_right_repo_and_reports_the_rest(monkeypatch):
+    import json
+
+    from ingestion.sources import openrouter_usage as ou
+
+    saved: dict = {"old": "x"}
+
+    class Redis:
+        async def delete(self, _k):
+            saved.clear()
+
+        async def hset(self, k, mapping):
+            assert k == "review:apps"
+            saved.update(mapping)
+
+        async def aclose(self):
+            pass
+
+    async def fake_redis(_settings):
+        return Redis()
+
+    monkeypatch.setattr(ou, "open_redis", fake_redis)
+
+    def feed(request: httpx.Request) -> httpx.Response:
+        rows = [("Strix", 900), ("OpenHands", 800), ("Brand New Agent", 700)]
+        data = [{"app_name": n, "total_tokens": str(t)} for n, t in rows]
+        first = request.url.params.get("offset") == "0"
+        return httpx.Response(200, json={"data": data if first else []})
+
+    wrong = _agent(slug="strix", github_repo="someone/strix")
+    package = _agent(slug="strix-cli", github_repo="usestrix/strix")
+    right = _agent(slug="usestrix-strix", github_repo="usestrix/strix.git")
+    async with _client(feed) as http:
+        out = await ou.OpenRouterAppTokens30dIngestor(
+            Settings(openrouter_api_key="k"), http=http
+        ).fetch([wrong, package, right])
+    assert {r.agent_id: r.value for r in out} == {right.id: 900.0}
+    assert {n: json.loads(v)["why"] for n, v in saved.items()} == {
+        "OpenHands": "not listed: OpenHands/OpenHands",
+        "Brand New Agent": "name not checked yet",
+    }
+
+
+async def test_openrouter_traffic_skips_without_a_key():
+    from ingestion.sources.openrouter_usage import (
+        OpenRouterAppTokens30dIngestor,
+        OpenRouterTokenVolume30dIngestor,
+    )
+
+    def refuse(request: httpx.Request) -> httpx.Response:
+        raise AssertionError("no request without a key")
+
+    async with _client(refuse) as http:
+        for cls in (OpenRouterTokenVolume30dIngestor, OpenRouterAppTokens30dIngestor):
+            ing = cls(Settings(openrouter_api_key=None), http=http)
+            assert await ing.fetch([_agent(entity_kind="foundation_model"), _agent()]) == []
+
+
+def test_openrouter_window_is_the_last_30_complete_days():
+    from datetime import UTC, datetime
+
+    from ingestion.sources.openrouter_usage import window
+
+    assert window(datetime(2026, 12, 23, 1, tzinfo=UTC)) == {
+        "start_date": "2026-11-23", "end_date": "2026-12-22",
+    }
 
 
 def test_openrouter_usage_resolves_id_from_facts_or_catalogue():
@@ -1285,3 +1189,43 @@ def test_openrouter_blend_is_cache_input_output_7_2_1():
     assert _blended_per_million(bad) == pytest.approx(1.4)
     assert _blended_per_million({"prompt": "0", "completion": "0"}) is None
     assert _blended_per_million({"prompt": "-1", "completion": "-1"}) is None
+
+
+# ------------------------------------------- hand-picked search phrases
+
+
+async def test_search_phrase_replaces_a_plain_word_name_everywhere():
+    from ingestion.sources.benchmarks import _identifying_tokens
+    from ingestion.sources.bluesky import _common_word_filter, _query_for
+    from ingestion.sources.github_mentions import _query_term
+    from ingestion.sources.name_tokens import search_tokens
+    from ingestion.sources.producthunt import _slug_for
+    from ingestion.sources.stackoverflow import _tag_for
+
+    kiro = _agent(slug="kiro", name="Kiro", github_repo=None, facts={"search_phrase": "kiro.dev"})
+    assert search_tokens(kiro) == ["kiro.dev"] == _identifying_tokens(kiro)
+    assert _query_for(kiro) == '"kiro.dev"' == _query_term(kiro)
+    match = _common_word_filter(kiro)
+    assert match is not None
+    assert match("try https://kiro.dev/ today") and not match("el trabajo me da kiro")
+    # A page, tag or server called "kiro" may be something else.
+    assert _slug_for(kiro) is None and _tag_for(kiro) is None
+
+    copilot = _agent(slug="github-copilot", github_repo=None,
+                     facts={"search_phrase": "GitHub Copilot"})
+    assert _slug_for(copilot) == "github-copilot" == _tag_for(copilot)
+
+
+async def test_hn_counts_only_the_phrase_for_listed_products():
+    kiro = _agent(slug="kiro", github_repo=None, facts={"search_phrase": "kiro.dev"})
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["query"] == '"kiro.dev"'
+        return httpx.Response(200, json={"nbHits": 2, "hits": [
+            {"comment_text": "I moved to kiro.dev last week"},
+            {"comment_text": "kiro dev is not a phrase we want"},
+        ]})
+
+    async with _client(handler) as http:
+        out = await HNMentions7dIngestor(Settings(), http=http).fetch([kiro])
+    assert [r.value for r in out] == [1.0]

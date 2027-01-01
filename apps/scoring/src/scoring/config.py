@@ -20,22 +20,26 @@ class Settings(BaseSettings):
     # the agent row, this is the scorer's own check against stale rows.
     manipulation_flag_ttl_days: int = 14
 
-    # Debounce — each agent recomputes at most once every N seconds even if
-    # 50 signals change in that window.
-    recompute_debounce_seconds: int = 60
+    # The hourly database window (scoring.window). Everything that needs
+    # the database happens inside it; Neon sleeps the rest of the hour.
+    window_interval_seconds: int = 60 * 60
+    # How often it still runs when spending is ahead of the budget.
+    window_slow_hours: int = 6
+    # Longest any one other service may take over its part.
+    window_step_seconds: int = 8 * 60
+    window_connect_seconds: int = 45
 
-    # Index snapshot + heartbeat cadence. 1 hour to match the
-    # ingestion fast/medium tiers (which moved from 5 min to 1 hour
-    # in commit 84d269a to bound Neon storage growth). Originally
-    # aligned at 5 min — when ingestion slowed but heartbeat
-    # didn't, the scoring loop recomputed every admitted agent 12
-    # times an hour to fold in data that was only updating once
-    # an hour. Plus the per-agent benchmark percentile query
-    # ran ~820 times per heartbeat, which burned the Neon free-tier
-    # compute budget (96 / 100 CU-hours in 22 days). Both fixed:
-    # heartbeat slowed here, query batched in compute.py.
-    snapshot_interval_seconds: int = 60 * 60
-    heartbeat_recompute_seconds: int = 60 * 60
+    # Budget guard (scoring.budget). neon_compute_units must match the
+    # maximum compute size set in Neon, or the estimate is wrong.
+    neon_monthly_budget_usd: float = 14.0
+    neon_compute_units: float = 0.25
+    neon_usd_per_cu_hour: float = 0.106
+    neon_usd_per_gb_month: float = 0.35
+    neon_idle_seconds: int = 300
+
+    # Called after each window so the site rebuilds its pages.
+    site_revalidate_url: str | None = None
+    site_revalidate_secret: str | None = None
 
     # Pillar weights are entity-kind specific. Applications and
     # foundation models have different "what makes them good" profiles:
@@ -90,9 +94,11 @@ class Settings(BaseSettings):
     # An unmeasured pillar counts at this share of the kind's median for
     # that pillar (0 = counts as zero, the rule before December 2026).
     missing_pillar_factor: float = 0.75
-    # How long recompute batches reuse the pillar medians. Matches the
-    # heartbeat so the debouncer's small batches don't re-query.
-    population_stats_ttl_seconds: int = 60 * 60
+    # The same, for closed-source agents, whose code can't be read.
+    closed_source_missing_factor: float = 1.0
+    # How long recomputes may reuse the pillar medians. 0 = read them
+    # fresh each window (one query).
+    population_stats_ttl_seconds: int = 0
 
     # Legacy single-set weights — kept as a fallback for any callers
     # that still want a single number (eg. unit tests). Prefer the

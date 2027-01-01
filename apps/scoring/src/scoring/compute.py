@@ -28,6 +28,10 @@ zero nor as typical. ``coverage`` records the share of the headline
 weight that rests on measured pillars. If every pillar is null, the
 agent is Unrated as a whole.
 
+Closed-source agents have no repository to read, so for them "no data"
+is normal and says nothing about the product: a pillar that can't be
+measured counts as exactly typical (CLOSED_SOURCE_MISSING_FACTOR, 1.0).
+
 Pillar source lists and weights differ by entity_kind (see
 PILLAR_SOURCES and pillar_weights), so compare scores within a kind.
 
@@ -47,12 +51,20 @@ from bisect import bisect_left
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import Any, cast
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import Row, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from scoring.batch import (
+    MOMENTUM_DAYS,
+    SCORE_FIELDS,
+    ScoringBatch,
+    insert_score_events,
+    insert_scores,
+    load_batch,
+)
 from scoring.config import Settings, get_settings
 from scoring.enums import SignalSource
 
@@ -142,6 +154,8 @@ ANCHORS: dict[SignalSource, float] = {
     # the 80s. The old 1B anchor put 100 at 1e18 tokens and squeezed a
     # 6,000x range (3.5B .. 22T) into 53..74.
     SignalSource.OPENROUTER_TOKEN_VOLUME_30D: 100_000_000,
+    # The same traffic, counted per app. Same unit, same anchor.
+    SignalSource.OPENROUTER_APP_TOKENS_30D: 100_000_000,
     # github_first_response_hours_30d uses an INVERSE special case in
     # scaled() — anchor here is the value-where-the-score-is-50.
     # 24h ↔ 50 means "a one-day median response is the par baseline".
@@ -258,12 +272,18 @@ class SignalGroup:
     same thing in different places, such as installs from PyPI and npm:
     a second, smaller channel adds a little and can never lower the
     group.
+
+    A ``lift_only`` group counts only when it scores above the mean of
+    the other groups, so it can raise the pillar and never lower it. It
+    is for partial views of use, where a low reading means "goes
+    elsewhere" as often as "little used".
     """
 
     name: str
     weight: float
     sources: tuple[SignalSource, ...]
     combine: str = "mean"
+    lift_only: bool = False
 
 
 BREADTH_BONUS = 0.1
@@ -302,11 +322,21 @@ ADOPTION_GROUPS_APPLICATION: tuple[SignalGroup, ...] = (
     # Listed → 75. Not listed counts as no data (most applications are
     # not MCP servers; a zero here used to halve their Adoption).
     SignalGroup("listings", 0.10, (SignalSource.MCP_REGISTRY_LISTED,)),
+    # Tokens sent through OpenRouter. On top of the 1.0 above, because it
+    # only counts when it helps: an agent that calls OpenAI or Anthropic
+    # directly shows little traffic here however widely it is used.
+    SignalGroup(
+        "traffic", 0.30, (SignalSource.OPENROUTER_APP_TOKENS_30D,), lift_only=True
+    ),
 )
 
 ADOPTION_GROUPS_FOUNDATION_MODEL: tuple[SignalGroup, ...] = (
     # Production traffic: the most direct public measure of use.
-    SignalGroup("tokens", 0.40, (SignalSource.OPENROUTER_TOKEN_VOLUME_30D,)),
+    # lift_only: the feed covers each day's 50 busiest models, so the one
+    # in 45th place must not score below the one in 55th with no reading.
+    SignalGroup(
+        "tokens", 0.40, (SignalSource.OPENROUTER_TOKEN_VOLUME_30D,), lift_only=True
+    ),
     # Repositories naming the model: developers building on it.
     SignalGroup("repos", 0.25, (SignalSource.GITHUB_REPOS_USING_MODEL,)),
     # Open-weight downloads; closed models have none and the group drops out.
@@ -364,16 +394,24 @@ def combine_groups(
     total = 0.0
     total_weight = 0.0
     summary: dict[str, Any] = {}
-    for g in groups:
+    # lift_only groups last: each is compared with the mean of the rest.
+    for g in sorted(groups, key=lambda g: g.lift_only):
         values = [scaled_by_source[s] for s in g.sources if s in scaled_by_source]
         if not values:
             summary[g.name] = {"weight": g.weight, "status": "no_data"}
+            if g.lift_only:
+                summary[g.name]["lift_only"] = True
             continue
         if g.combine == "best":
             values.sort(reverse=True)
             score = min(100.0, values[0] + BREADTH_BONUS * sum(values[1:]))
         else:
             score = sum(values) / len(values)
+        if g.lift_only and total_weight > 0 and score <= total / total_weight:
+            summary[g.name] = {
+                "weight": g.weight, "score": score, "status": "not_counted",
+            }
+            continue
         summary[g.name] = {"weight": g.weight, "score": score}
         total += g.weight * score
         total_weight += g.weight
@@ -460,7 +498,9 @@ PILLAR_SOURCES_FOUNDATION_MODEL: dict[str, list[SignalSource]] = {
         SignalSource.GOOGLE_TRENDS_SCORE,
         SignalSource.HF_DOWNLOADS_30D,
         SignalSource.HN_MENTIONS_7D,
-        SignalSource.OPENROUTER_TOKEN_VOLUME_30D,
+        # No token volume here: OpenRouter's feed lists each day's 50
+        # busiest models, so one drifting across 50th place would read
+        # as growth or collapse.
     ],
     # Scored by group, see COMMUNITY_GROUPS_FOUNDATION_MODEL. The
     # social-mention signals feed Adoption and Momentum and stay out
@@ -507,13 +547,31 @@ def _weight_kind(entity_kind: str) -> str:
 # ----------------------------------------------------------- DB queries
 
 
+MAX_READING_AGE_DAYS: dict[SignalSource, int] = {
+    SignalSource.OPENROUTER_TOKEN_VOLUME_30D: 14,
+    SignalSource.OPENROUTER_APP_TOKENS_30D: 14,
+}
+"""Sources whose last reading expires.
+
+Most signals keep their last reading for ever: ingestion only writes a
+value when it changes, so an old one can still be current. OpenRouter's
+feed lists only the busiest models and apps. One that drops off it stops
+getting readings, and its last busy month must not count for ever.
+"""
+
+
 async def _latest_value(
-    session: AsyncSession, agent_id: UUID, source: SignalSource
+    session: AsyncSession,
+    agent_id: UUID,
+    source: SignalSource,
+    batch: ScoringBatch | None = None,
 ) -> float | None:
+    if batch is not None:
+        return batch.latest.get((agent_id, source.value))
     r = await session.execute(
         text(
             """
-            SELECT value FROM signals
+            SELECT value, captured_at FROM signals
             WHERE agent_id = :aid AND source = CAST(:src AS signal_source)
             ORDER BY captured_at DESC LIMIT 1
             """
@@ -521,7 +579,12 @@ async def _latest_value(
         {"aid": agent_id, "src": source.value},
     )
     row = r.first()
-    return float(row[0]) if row else None
+    if row is None:
+        return None
+    max_age = MAX_READING_AGE_DAYS.get(source)
+    if max_age is not None and row[1] < datetime.now(UTC) - timedelta(days=max_age):
+        return None
+    return float(row[0])
 
 
 async def _value_at(
@@ -530,7 +593,10 @@ async def _value_at(
     source: SignalSource,
     *,
     days_ago: int,
+    batch: ScoringBatch | None = None,
 ) -> float | None:
+    if batch is not None and days_ago == MOMENTUM_DAYS:
+        return batch.week_ago.get((agent_id, source.value))
     cutoff = datetime.now(UTC) - timedelta(days=days_ago)
     r = await session.execute(
         text(
@@ -576,6 +642,18 @@ case the floor was added for (Gemini 3 Flash Preview at 98.1 from one
 LMArena row, above Claude Opus 4.7) would read 65."""
 
 
+COMPOSITE_BENCHMARK = "aa-intelligence-index"
+"""Artificial Analysis's index of many separate tests, all run by them.
+
+It meets the coverage floor on its own. Since late October 2026 it is
+the only result AA gives free users for a new model, so counting it as
+one test of three capped every new flagship: Claude Opus 5.6, top of the
+index, read Quality 67 and ranked #78. Checked on the 108 models with
+five or more results, scoring each as if only its index and LMArena
+results existed: the old rule marked strong models down by 14 points on
+average, this one by 2."""
+
+
 def benchmark_quality(
     n: int | None, mean_pct: float | None, partial: bool = True
 ) -> float | None:
@@ -617,7 +695,8 @@ async def _all_agent_benchmark_percentiles(
     ``benchmark_quality``: agents below ``MIN_BENCHMARK_COVERAGE`` are
     filled toward the 50th percentile (``partial``) or left None.
     ``coverage``, when given, is filled with each agent's benchmark
-    count (the value frontier only trusts full coverage).
+    count (the value frontier only trusts full coverage). An agent with
+    ``COMPOSITE_BENCHMARK`` counts as fully covered.
     """
     r = await session.execute(
         text(
@@ -631,19 +710,23 @@ async def _all_agent_benchmark_percentiles(
             percentiles AS (
                 SELECT
                     agent_id,
+                    benchmark_id,
                     100.0 * PERCENT_RANK() OVER (
                         PARTITION BY benchmark_id ORDER BY score
                     ) AS pct
                 FROM latest_per_pair
             )
             SELECT
-                agent_id,
-                count(*)::int AS n,
-                AVG(pct)::float AS mean_pct
-            FROM percentiles
-            GROUP BY agent_id
+                p.agent_id,
+                CASE WHEN bool_or(b.name = :composite)
+                     THEN GREATEST(count(*), :floor) ELSE count(*) END::int AS n,
+                AVG(p.pct)::float AS mean_pct
+            FROM percentiles p
+            JOIN benchmarks b ON b.id = p.benchmark_id
+            GROUP BY p.agent_id
             """
-        )
+        ),
+        {"composite": COMPOSITE_BENCHMARK, "floor": MIN_BENCHMARK_COVERAGE},
     )
     out: dict[UUID, float | None] = {}
     for row in r:
@@ -708,19 +791,26 @@ async def _agent_benchmark_score(
                 -- 0-100 quality contribution.
                 SELECT
                     agent_id,
+                    benchmark_id,
                     100.0 * PERCENT_RANK() OVER (
                         PARTITION BY benchmark_id ORDER BY score
                     ) AS pct
                 FROM latest_per_pair
             )
             SELECT
-                count(*)::int AS n,
-                AVG(pct)::float AS mean_pct
-            FROM percentiles
-            WHERE agent_id = :aid
+                CASE WHEN bool_or(b.name = :composite)
+                     THEN GREATEST(count(*), :floor) ELSE count(*) END::int AS n,
+                AVG(p.pct)::float AS mean_pct
+            FROM percentiles p
+            JOIN benchmarks b ON b.id = p.benchmark_id
+            WHERE p.agent_id = :aid
             """
         ),
-        {"aid": agent_id},
+        {
+            "aid": agent_id,
+            "composite": COMPOSITE_BENCHMARK,
+            "floor": MIN_BENCHMARK_COVERAGE,
+        },
     )
     row = r.first()
     if row is None:
@@ -897,6 +987,7 @@ async def _efficiency_value(
     median_quality: float | None,
     frontier: ValueFrontier,
     settings: Settings,
+    batch: ScoringBatch | None = None,
 ) -> tuple[float | None, dict[str, Any]]:
     """Efficiency as value for money, plus a share of speed.
 
@@ -934,7 +1025,7 @@ async def _efficiency_value(
     if speed_src in excluded:
         inputs[speed_src.value] = {"status": "excluded"}
     else:
-        raw_speed = await _latest_value(session, agent_id, speed_src)
+        raw_speed = await _latest_value(session, agent_id, speed_src, batch)
         if raw_speed is None:
             inputs[speed_src.value] = {"status": "no_data"}
         else:
@@ -960,6 +1051,18 @@ async def _agent_kind(session: AsyncSession, agent_id: UUID) -> str:
     )
     row = r.first()
     return (row[0] if row and row[0] else "application")
+
+
+async def _is_closed_source(session: AsyncSession, agent_id: UUID) -> bool:
+    """Hand-listed closed-source product (discovery/scripts/seed_closed_source.py)."""
+    r = await session.execute(
+        text(
+            "SELECT eligibility_reasons->>'closed_source' = 'true' "
+            "FROM agents WHERE id = :id"
+        ),
+        {"id": agent_id},
+    )
+    return bool(r.scalar_one_or_none())
 
 
 async def _agent_flags(session: AsyncSession, agent_id: UUID) -> dict[str, Any] | None:
@@ -1037,6 +1140,7 @@ async def _pillar_value(
     is_momentum: bool,
     benchmark_percentiles: dict[UUID, float | None] | None = None,
     groups: Sequence[SignalGroup] | None = None,
+    batch: ScoringBatch | None = None,
 ) -> tuple[float | None, dict[str, Any]]:
     """Compute one pillar.
 
@@ -1087,7 +1191,7 @@ async def _pillar_value(
             continue
 
         if is_momentum:
-            now = await _latest_value(session, agent_id, src)
+            now = await _latest_value(session, agent_id, src, batch)
             if now is None:
                 inputs[src.value] = {"status": "no_data"}
                 continue
@@ -1098,7 +1202,9 @@ async def _pillar_value(
                 # point headline and ranked it above Unrated.
                 inputs[src.value] = {"now": now, "status": "zero"}
                 continue
-            then = await _value_at(session, agent_id, src, days_ago=7)
+            then = await _value_at(
+                session, agent_id, src, days_ago=MOMENTUM_DAYS, batch=batch
+            )
             if then is None:
                 # Signal arrived in the last 7 days. Small positive bias.
                 contrib = 60.0
@@ -1120,7 +1226,7 @@ async def _pillar_value(
             continue
 
         # Default path: latest reading scaled against its anchor.
-        value = await _latest_value(session, agent_id, src)
+        value = await _latest_value(session, agent_id, src, batch)
         if value is None:
             inputs[src.value] = {"status": "no_data"}
             continue
@@ -1162,7 +1268,7 @@ async def population_stats(
     Signals are still scaled against absolute anchors; the medians are
     only used to fill a pillar an agent has no data for. One query over
     current_scores. With ``max_age_seconds`` > 0 a result that recent is
-    reused, so the debouncer's frequent small batches don't repeat it.
+    reused, so the recompute's frequent small batches don't repeat it.
     """
     global _population_cache
     now = time.monotonic()
@@ -1207,43 +1313,54 @@ async def compute_for_agent(
     settings: Settings | None = None,
     benchmark_percentiles: dict[UUID, float | None] | None = None,
     value_frontier: ValueFrontier | None = None,
+    batch: ScoringBatch | None = None,
 ) -> PillarScores:
     """Compute the headline + pillar scores for one agent.
 
     ``benchmark_percentiles`` is an optional batch-precomputed lookup
     of mean-percentile-by-agent. Callers running a recompute over
-    many agents (the heartbeat, the debouncer flush) should compute
+    many agents (``recompute_agents``) should compute
     it once with ``_all_agent_benchmark_percentiles`` and pass it in
     so the Quality pillar is an O(1) dict read per agent instead of
     a full window-function query per agent. ``value_frontier`` is the
     same idea for Efficiency (``load_value_frontier``); without it a
-    foundation model loads one itself.
+    foundation model loads one itself. ``batch`` holds every signal
+    reading for the run; without it each one is a query.
     """
     settings = settings or get_settings()
     flags = _active_flags(
-        await _agent_flags(session, agent_id), settings.manipulation_flag_ttl_days
+        batch.flags.get(agent_id) if batch else await _agent_flags(session, agent_id),
+        settings.manipulation_flag_ttl_days
     )
     excluded = _excluded_sources(flags)
     resistance = _manipulation_resistance(flags)
-    kind = await _agent_kind(session, agent_id)
+    kind = (
+        batch.kinds.get(agent_id, "application")
+        if batch
+        else await _agent_kind(session, agent_id)
+    )
     pillar_map = _pillar_sources(kind)
 
     adoption, adoption_in = await _pillar_value(
         session, agent_id, "adoption", pillar_map["adoption"], excluded, False,
         benchmark_percentiles=benchmark_percentiles,
+        batch=batch,
         groups=_adoption_groups(kind),
     )
     quality, quality_in = await _pillar_value(
         session, agent_id, "quality", pillar_map["quality"], excluded, False,
         benchmark_percentiles=benchmark_percentiles,
+        batch=batch,
     )
     momentum, momentum_in = await _pillar_value(
         session, agent_id, "momentum", pillar_map["momentum"], excluded, True,
         benchmark_percentiles=benchmark_percentiles,
+        batch=batch,
     )
     community, community_in = await _pillar_value(
         session, agent_id, "community", pillar_map["community"], excluded, False,
         benchmark_percentiles=benchmark_percentiles,
+        batch=batch,
         groups=_community_groups(kind),
     )
     weight_kind = _weight_kind(kind)
@@ -1255,7 +1372,7 @@ async def compute_for_agent(
             )
         efficiency, efficiency_in = await _efficiency_value(
             session, agent_id, excluded, quality, median_quality,
-            value_frontier, settings,
+            value_frontier, settings, batch,
         )
         if quality is None:
             # No benchmarks: being cheap shows value only for as much
@@ -1275,6 +1392,7 @@ async def compute_for_agent(
             excluded,
             False,
             benchmark_percentiles=benchmark_percentiles,
+            batch=batch,
         )
         if settings.efficiency_capped_by_quality:
             efficiency = cap_efficiency(
@@ -1304,17 +1422,82 @@ async def compute_for_agent(
             "manipulation_flags": list(flags or {}),
         },
     )
+    medians = pop.pillar_medians.get(weight_kind, {})
+    missing_factor = settings.missing_pillar_factor
+    closed_source = (
+        agent_id in batch.closed_source if batch else await _is_closed_source(session, agent_id)
+    )
+    if kind != "foundation_model" and closed_source:
+        missing_factor = settings.closed_source_missing_factor
+        pillars.inputs["closed_source"] = True
+        pillars.adoption = fill_missing_groups(
+            pillars.adoption, medians.get("adoption"), adoption_in
+        )
+        pillars.community = fill_thin_community(
+            pillars.community, medians.get("community"), community_in
+        )
     headline = combine_pillars(
         {p: getattr(pillars, p) for p in PILLARS},
         pillar_weights(weight_kind, settings),
-        pop.pillar_medians.get(weight_kind, {}),
-        settings.missing_pillar_factor,
+        medians,
+        missing_factor,
     )
     pillars.agent_score = headline.score
     pillars.coverage = headline.coverage
     pillars.inputs["imputed"] = headline.imputed
     pillars.inputs["coverage"] = headline.coverage
     return pillars
+
+
+def fill_missing_groups(
+    score: float | None, median: float | None, inputs: dict[str, Any]
+) -> float | None:
+    """Adoption floor for a closed product measured on only some groups.
+
+    A group with no data drops out and the rest carry the pillar. A
+    closed product has no stars and often no public installs, so two
+    mentions in a quiet week could be all it is judged on. If counting
+    the missing groups as typical (the median) gives more, use that.
+    Never less: a product with 2 million weekly installs shouldn't be
+    pulled towards the median for having no stars.
+    """
+    groups = inputs.get("groups") or {}
+    if score is None or median is None:
+        return score
+    measured = sum(g["weight"] for g in groups.values() if "status" not in g)
+    missing = sum(
+        g["weight"]
+        for g in groups.values()
+        if g.get("status") == "no_data" and not g.get("lift_only")
+    )
+    if measured <= 0 or missing <= 0 or score >= median:
+        return score
+    inputs["missing_groups_at_median"] = {"measured": score, "median": median}
+    return float((measured * score + missing * median) / (measured + missing))
+
+
+MIN_COMMUNITY_SIGNALS = 3
+
+
+def fill_thin_community(
+    community: float | None, median: float | None, inputs: dict[str, Any]
+) -> float | None:
+    """Community for a closed product measured on only one or two signals.
+
+    Contributors and forks don't exist for it, so a busy week on Bluesky
+    alone would score 100. Up to MIN_COMMUNITY_SIGNALS, the missing ones
+    count as the median, the rule benchmarks already follow: unmeasured
+    is typical, neither a penalty nor a bonus.
+    """
+    if community is None or median is None:
+        return community
+    n = sum(1 for v in inputs.values() if isinstance(v, dict) and "scaled" in v)
+    missing = MIN_COMMUNITY_SIGNALS - n
+    if n == 0 or missing <= 0:
+        return community
+    filled = (n * community + missing * median) / MIN_COMMUNITY_SIGNALS
+    inputs["filled_to_three_signals"] = {"measured": community, "median": median}
+    return filled
 
 
 def cap_efficiency(
@@ -1429,75 +1612,6 @@ def combine_pillars(
 # ----------------------------------------------------------- persist
 
 
-async def persist_score(
-    session: AsyncSession, agent_id: UUID, pillars: PillarScores
-) -> UUID | None:
-    """Insert a row in scores, deduped against the most-recent prior.
-
-    Returns the new row id, ``None`` if the agent is fully Unrated, or
-    ``None`` if the new computation matches the most recent stored
-    score (no point writing a duplicate).
-
-    Dedupe is the whole reason storage stays bounded — without it
-    every heartbeat recompute writes a row whether or not anything
-    changed, which fills the database in days. The tolerance (0.01)
-    suppresses float-noise differences while still recording any
-    real movement the chart should show.
-    """
-    if pillars.agent_score is None:
-        # Don't write null-headline rows; they'd pollute the
-        # 24h-delta computations and the chart.
-        return None
-
-    # Look at the most-recent row in flight for this agent. Plain
-    # LIMIT 1 (no OFFSET) — we want the actual current state, not
-    # the row-before-the-current-one that _prior_headline returns.
-    prev = (
-        await session.execute(
-            text(
-                """
-                SELECT agent_score, adoption, quality, momentum, community, efficiency
-                FROM scores
-                WHERE agent_id = :aid
-                ORDER BY computed_at DESC
-                LIMIT 1
-                """
-            ),
-            {"aid": agent_id},
-        )
-    ).first()
-    if prev is not None and _scores_equal(prev, pillars):
-        # Unchanged — skip the INSERT. The previous row remains the
-        # current state, so reads aren't affected.
-        return None
-
-    r = await session.execute(
-        text(
-            """
-            INSERT INTO scores (
-                id, agent_id, computed_at,
-                agent_score, adoption, quality, momentum, community, efficiency,
-                manipulation_resistance
-            ) VALUES (
-                gen_random_uuid(), :aid, now(),
-                :a, :ad, :q, :m, :c, :eff, :mr
-            ) RETURNING id
-            """
-        ),
-        {
-            "aid": agent_id,
-            "a": pillars.agent_score,
-            "ad": pillars.adoption,
-            "q": pillars.quality,
-            "m": pillars.momentum,
-            "c": pillars.community,
-            "eff": pillars.efficiency,
-            "mr": pillars.manipulation_resistance,
-        },
-    )
-    return cast(UUID, r.scalar_one())
-
-
 def _scores_equal(prev: Row[Any], pillars: PillarScores) -> bool:
     """Compare a stored score row to a freshly-computed PillarScores.
 
@@ -1532,98 +1646,80 @@ async def recompute_agents(
     redis_client: Any,
     settings: Settings | None = None,
 ) -> dict[str, int]:
+    """Score agents and store the results that changed.
+
+    Reads arrive in a handful of set-based queries, the formulas run in
+    memory, and the writes go back in bulk, so the cost barely depends
+    on how many agents there are.
+
+    Unchanged scores aren't stored: without that every run wrote a row
+    per agent and filled the database in days. An agent with no rated
+    pillar gets no row either, since null headlines would pollute the
+    24h deltas and the chart.
+    """
     settings = settings or get_settings()
+    ids = list(agent_ids)
     pop = await population_stats(
         session, max_age_seconds=settings.population_stats_ttl_seconds
     )
-
-    # Precompute mean benchmark percentile per agent in one query
-    # rather than running an expensive window-function CTE per agent
-    # below. Burned the Neon free-tier compute budget when this was
-    # per-agent (96 / 100 CU-hours in 22 days). One query per batch
-    # is essentially free.
     coverage: dict[UUID, int] = {}
     benchmark_percentiles = await _all_agent_benchmark_percentiles(
         session, settings.quality_partial_coverage, coverage
     )
-    # Same for Efficiency's price-quality frontier: one query a batch.
     value_frontier = (
         await load_value_frontier(session, benchmark_percentiles, coverage)
         if settings.efficiency_value_frontier
         else None
     )
+    batch = await load_batch(session, ids, SignalSource, MAX_READING_AGE_DAYS)
 
-    written = 0
-    deduped = 0
-    rank_changes = 0
-    unrated = 0
-    for aid in agent_ids:
-        prior = await _prior_headline(session, aid)
+    deduped = unrated = 0
+    rows: list[tuple[UUID, dict[str, float | None]]] = []
+    events: list[tuple[UUID, dict[str, Any]]] = []
+    for aid in ids:
         pillars = await compute_for_agent(
             session, aid, pop, settings,
             benchmark_percentiles=benchmark_percentiles,
             value_frontier=value_frontier,
+            batch=batch,
         )
         if pillars.agent_score is None:
             unrated += 1
             continue
-        row_id = await persist_score(session, aid, pillars)
-        if row_id is None:
-            # Dedupe — score matched the most-recent stored row.
-            # No new row, no event. Move on.
+        previous = batch.previous.get(aid)
+        if previous is not None and _scores_equal(previous, pillars):
             deduped += 1
             continue
-        written += 1
-
+        rows.append((aid, {f: getattr(pillars, f) for f in SCORE_FIELDS}))
+        prior = float(previous.agent_score) if previous is not None else None
         if prior is None or _significant_change(prior, pillars.agent_score):
-            rank_changes += 1
-            await _emit_score_changed(session, redis_client, aid, prior, pillars)
+            events.append((aid, _score_changed(aid, batch.slugs.get(aid), prior, pillars)))
 
+    await insert_scores(session, rows)
+    await insert_score_events(session, events)
     await session.commit()
-    log.info(
-        "scoring: recomputed %d (notable %d, deduped %d, unrated %d)",
-        written, rank_changes, deduped, unrated,
-    )
-    return {
-        "recomputed": written,
-        "notable_changes": rank_changes,
+    # Announce only what is stored.
+    for _, payload in events:
+        await _publish_score_changed(redis_client, payload)
+
+    out = {
+        "recomputed": len(rows),
+        "notable_changes": len(events),
         "deduped": deduped,
         "unrated": unrated,
     }
-
-
-async def _prior_headline(session: AsyncSession, agent_id: UUID) -> float | None:
-    r = await session.execute(
-        text(
-            """
-            SELECT agent_score FROM scores
-            WHERE agent_id = :aid
-            ORDER BY computed_at DESC LIMIT 1 OFFSET 1
-            """
-        ),
-        {"aid": agent_id},
-    )
-    row = r.first()
-    return float(row[0]) if row else None
+    log.info("scoring: %s", out)
+    return out
 
 
 def _significant_change(prior: float, now: float) -> bool:
     return abs(now - prior) >= 1.0
 
 
-async def _emit_score_changed(
-    session: AsyncSession,
-    redis_client: Any,
-    agent_id: UUID,
-    prior: float | None,
-    pillars: PillarScores,
-) -> None:
-    slug_row = await session.execute(
-        text("SELECT slug FROM agents WHERE id = :id"), {"id": agent_id}
-    )
-    slug = slug_row.scalar_one_or_none()
-
-    payload = {
+def _score_changed(
+    agent_id: UUID, slug: str | None, prior: float | None, pillars: PillarScores
+) -> dict[str, Any]:
+    return {
         "kind": "score_changed",
         "agent_id": str(agent_id),
         "agent_slug": slug,
@@ -1635,21 +1731,14 @@ async def _emit_score_changed(
         "community": pillars.community,
         "manipulation_resistance": pillars.manipulation_resistance,
     }
-    await session.execute(
-        text(
-            """
-            INSERT INTO events (id, kind, agent_id, payload)
-            VALUES (gen_random_uuid(), CAST('score_changed' AS event_kind),
-                    :aid, CAST(:p AS jsonb))
-            """
-        ),
-        {"aid": agent_id, "p": json.dumps(payload)},
-    )
+
+
+async def _publish_score_changed(redis_client: Any, payload: dict[str, Any]) -> None:
     body = json.dumps(payload)
     try:
         await redis_client.publish("events.global", body)
-        if slug:
-            await redis_client.publish(f"events.agent.{slug}", body)
+        if payload["agent_slug"]:
+            await redis_client.publish(f"events.agent.{payload['agent_slug']}", body)
     except Exception as e:  # noqa: BLE001
         log.warning("redis publish (score_changed) failed: %s", e)
 

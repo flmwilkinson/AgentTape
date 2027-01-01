@@ -7,6 +7,7 @@ iterating on the API without the schedulers eating CPU).
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 from collections.abc import AsyncIterator
@@ -15,12 +16,12 @@ from typing import Any
 
 import redis.asyncio as redis_async
 from fastapi import FastAPI, HTTPException
-from sqlalchemy import text
 
 from ingestion.config import get_settings
-from ingestion.db import session_factory
 from ingestion.scheduler import build_schedulers
 from ingestion.telemetry import init as init_telemetry
+from ingestion.window import handle_window
+from ingestion.window_worker import serve
 
 init_telemetry("agenttape-ingestion")
 
@@ -30,12 +31,18 @@ log = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     schedulers: dict[str, Any] = {}
+    worker: asyncio.Task[None] | None = None
     if os.environ.get("INGESTION_SCHEDULER", "on").lower() != "off":
         schedulers = build_schedulers(get_settings())
         for sched in schedulers.values():
             sched.start()
+        worker = asyncio.create_task(
+            serve(get_settings().redis_url, "ingestion", handle_window)
+        )
         log.info("ingestion schedulers started: %s", list(schedulers))
     yield
+    if worker is not None:
+        worker.cancel()
     for sched in schedulers.values():
         sched.shutdown(wait=False)
 
@@ -51,29 +58,23 @@ async def health() -> dict[str, str]:
 
 @app.get("/ready")
 async def ready() -> dict[str, Any]:
-    checks: dict[str, Any] = {"db": False, "redis": False}
-    db_err = redis_err = None
-    try:
-        async with session_factory()() as session:
-            await session.execute(text("SELECT 1"))
-        checks["db"] = True
-    except Exception as e:  # noqa: BLE001
-        db_err = str(e)
-    try:
-        client = redis_async.from_url(
-            os.environ.get("REDIS_URL", "redis://redis:6379/0"),
-            decode_responses=True,
-            socket_connect_timeout=2,
-            socket_timeout=2,
-        )
-        await client.ping()
-        await client.aclose()
-        checks["redis"] = True
-    except Exception as e:  # noqa: BLE001
-        redis_err = str(e)
-    if all(checks.values()):
-        return {"status": "ready", **checks}
-    raise HTTPException(
-        status_code=503,
-        detail={"status": "not_ready", **checks, "db_error": db_err, "redis_error": redis_err},
+    """Redis ping. Deliberately doesn't query the database: a probe
+    would keep it awake, and billed."""
+    client = redis_async.from_url(
+        get_settings().redis_url,
+        decode_responses=True,
+        socket_connect_timeout=2,
+        socket_timeout=2,
     )
+    try:
+        # redis-py types ping() as ``Awaitable[bool] | bool``; the asyncio
+        # client always returns the awaitable.
+        await client.ping()
+    except Exception as e:
+        raise HTTPException(
+            status_code=503,
+            detail={"status": "not_ready", "redis": False, "redis_error": str(e)},
+        ) from e
+    finally:
+        await client.aclose()
+    return {"status": "ready", "redis": True}

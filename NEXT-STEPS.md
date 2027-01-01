@@ -1,43 +1,89 @@
 # Next steps for Fran
 
 What's left that only you can do (accounts, decisions), as of
-22 December 2026. Start at section 1: the server needs one more deploy.
+30 December 2026. Start at section 1: the database settings need to be
+changed **before 1 January**.
 
 | # | What | Where | Time | Status |
 |---|---|---|---|---|
-| 1 | Deploy the server and clean the listings | Contabo, over SSH | 30 min, mostly waiting | **To do.** Fixes wrong rankings and slow loading |
+| 1 | Database settings, then deploy the server | Neon, Vercel, server | 10 min from you | **To do before 1 Jan** |
 | 2 | AdSense: wait, then reapply | AdSense dashboard | 5 min, from mid-January | Waiting (rejected 8 Dec) |
 | 3 | Search Console and Bing | Google / Bing webmaster sites | 15 min | To do |
 | 4 | Build traffic and publish | Anywhere | Ongoing | To do |
-| 5 | Decisions for Claude | Reply in a session | 2 min | 3 of 5 done; 2 waiting on you |
+| 5 | Decisions for Claude | Reply in a session | 2 min | 4 waiting on you |
 
 ---
 
-## 1. Deploy the server, then clean the listings
+## 1. Bring the database back, cheaply
 
-**Why it matters:** `juice`, a small repo, is the #2 agent. It was credited
-with 5.6 million weekly downloads of an unrelated npm package called
-"juice", and with every Bluesky post containing the word. Bluesky data
-started on 21 Dec, so the movers list has filled up with other
-ordinary-word names (assay, Maestro, SAGE, Trading). Do this before any
-Hacker News post.
+**What happened:** the database (Neon) cost about $128 in December,
+because the old code kept it awake all day. Your spending limit then
+switched it off on 27 December. It comes back on 1 January.
 
-- [ ] Deploy (commands below). The code is on `main`.
-- [ ] Preview the clean-up. It writes nothing:
+**What changed:** the new code collects data all the time but opens the
+database once an hour, for a few minutes. It keeps its own running
+estimate of the bill, and slows down or stops before $14 a month.
+
+### You, before 1 January
+
+- [ ] **Neon: cap the size.** Project AgentTape → Branches → your main
+      branch → Computes → Edit. Set the **maximum** (and minimum) to
+      **0.25 CU**, and check that scale to zero is on. This matters most:
+      even if the database never slept, this cap keeps the bill under
+      about $20 a month.
+- [ ] **Neon: raise the spending limit** from $5 to **$15** a month.
+- [ ] **Vercel:** Project → Settings → Environment Variables. Add
+      `REVALIDATE_SECRET` with a long random password you make up. Keep it
+      for the next step, and don't paste it into a chat.
+- [ ] **Server:** add these lines to `/opt/agenttape/.env`, with the same
+      password on the second line:
+
+      SITE_REVALIDATE_URL=https://agenttape.com/api/revalidate
+      SITE_REVALIDATE_SECRET=<the same password>
+      NEON_MONTHLY_BUDGET_USD=14
+      NEON_COMPUTE_UNITS=0.25
+
+- [ ] **OpenRouter key:** create one at https://openrouter.ai/keys (no
+      credit needed) and add `OPENROUTER_API_KEY=...` to
+      `/opt/agenttape/.env`. It feeds the model traffic figures. Without
+      it, old traffic readings stop counting after 14 days.
+
+The website password only makes new data show up sooner. Without it,
+pages refresh every 30 minutes instead.
+
+### Claude, once the database is back
+
+The server has run the hourly code since 30 December. The newer scoring
+and discovery code adds a database column (migration 0016), so it can
+only be switched on once the database is back.
+
+- [ ] Deploy the latest `hourly-window` branch to the server.
+- [ ] Check the first hourly window, the budget estimate, and that
+      `https://api.agenttape.com/ready` says it reads from the snapshot.
+- [ ] Only then merge pull request #4 into `main`, and switch the server
+      to `main`. **Don't merge it sooner:** merging rebuilds the website,
+      and while the API has no data that could replace the good pages
+      people see now with empty ones.
+- [ ] Preview three clean-ups. Each prints a list and writes nothing:
 
       docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.clean_listings
+      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.audit_listings
+      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.seed_closed_source
 
-- [ ] Read the list. If a package really does belong to its agent, add it to
-      `apps/discovery/scripts/seed_package_names.json` and the script will
-      leave it alone.
-- [ ] Run it again with `--apply`. It **permanently deletes** the download
-      readings of wrongly matched packages, and takes duplicate listings
-      out of the rankings (their pages keep working).
-- [ ] Check https://agenttape.com about an hour later. `juice` should have
-      dropped.
+- [ ] After you have read each list and said OK, run it with `--apply`:
+      - `clean_listings` **permanently deletes** the download readings of
+        wrongly matched packages and takes duplicates out of the rankings.
+        This fixes `juice`, a small repo ranked #2 because it was credited
+        with an unrelated package's 5.6 million downloads. Do it before any
+        Hacker News post.
+      - `audit_listings` takes listings that aren't agents out of the
+        rankings. Their pages keep working.
+      - `seed_closed_source` adds closed-source agents such as GitHub
+        Copilot and Devin.
+- [ ] A day later, and then about once a month, go through the popular
+      projects the rules couldn't decide on. This never touches Neon:
 
-The same deploy makes agent pages load faster: five API calls no longer
-rank every agent first.
+      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m discovery.review
 
 ### Previous deploy, 20 Dec
 
@@ -68,11 +114,14 @@ change `/opt/agenttape/.env` while a build is running, run
 `docker compose -f infra/cloud/docker-compose.cloud.yml up -d --force-recreate --no-deps <service>`
 afterwards: compose reads `.env` when the build starts, not when it ends.
 
+How the hourly window works, and how to check on it:
+`infra/cloud/README.md`, "The hourly database window".
+
 ### If something looks wrong
 
 Each scoring change can be switched off without a code change. Add the
-line to `/opt/agenttape/.env`, run the `up -d` line again, then
-`scoring.run recompute`:
+line to `/opt/agenttape/.env` and run the `up -d` line again. The next
+hourly window picks it up:
 
 | To undo | Add to `.env` |
 |---|---|
@@ -173,6 +222,13 @@ This is what Google means by "user interest" and "consistent presence".
 
 Reply "yes" or "no" to any of these in a session and Claude will do it.
 
+- [ ] **Vercel plan:** if the site is on the free Hobby plan, its terms
+      allow non-commercial use only. Showing ads needs Pro, at $20 a month.
+      Decide before reapplying to AdSense.
+- [ ] **Publish the ratings and usage article.** Held in
+      `docs/articles/top-rated-vs-most-used-ai-models.mdx`, off the site.
+      Its traffic figures need redoing from OpenRouter's official feed
+      first, which needs the API key.
 - [x] **Remove the mypy / OpenTelemetry article.** Done 20 Dec: moved
       off the site to `docs/articles/`.
 - [x] **Hide jailbreak-tool pages from Google.** Done 20 Dec: AI

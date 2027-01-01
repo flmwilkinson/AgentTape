@@ -3,9 +3,9 @@
 We hand-insert candidates into ``discovery_candidates`` (skipping the scouts)
 and verify the promoter:
 
-- admits clearly-agent things
-- rejects clearly-not-agent things
-- leaves middling things in pending review
+- admits agents and rejects what isn't one
+- never confuses two projects that want the same slug
+- takes back a rejection when a project now passes
 - creates an event row + tags + a unique slug
 - is idempotent on retry
 """
@@ -15,7 +15,10 @@ import json
 import uuid
 
 import pytest
-from discovery.promoter import run_promoter, score_candidate
+from discovery import promoter
+from discovery.enums import DiscoverySource
+from discovery.promoter import run_promoter
+from discovery.scouts.base import Candidate, insert_candidates
 from sqlalchemy import text
 
 pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("_reset_data")]
@@ -34,30 +37,6 @@ async def _insert_candidate(session, source: str, source_id: str, payload: dict)
     )
     await session.commit()
     return cid
-
-
-def test_score_admits_strong_signals():
-    """40+20+20+10+10 = 1.0 max."""
-    payload = {
-        "name": "MyAgent",
-        "description": "Autonomous multi-step agent using langchain to plan and use tools.",
-        "stargazers_count": 500,
-        "pushed_at": "2099-01-01T00:00:00Z",  # always recent enough
-        "packaged": True,
-    }
-    score, reasons = score_candidate(payload, "github")
-    assert score >= 0.6
-    assert "llm_dep" in reasons
-
-
-def test_score_rejects_unrelated_repo():
-    payload = {
-        "name": "todo-app",
-        "description": "A simple todo list",
-        "stargazers_count": 5,
-    }
-    score, _ = score_candidate(payload, "github")
-    assert score < 0.4
 
 
 async def test_promoter_admits_strong_candidate(session, settings_with_db):
@@ -127,6 +106,7 @@ async def test_promoter_rejects_weak_candidate(session, settings_with_db):
         "user/todo-app",
         {
             "name": "todo-app",
+            "full_name": "user/todo-app",
             "description": "Simple CRUD app",
             "stargazers_count": 3,
         },
@@ -168,35 +148,94 @@ async def test_promoter_is_idempotent(session, settings_with_db):
     assert cnt == 1
 
 
-async def test_pending_candidates_left_alone_when_in_grey_zone(
-    session, settings_with_db
-):
-    # Production sets both thresholds to 0.5 (no grey zone); widen them
-    # here to exercise the pending-review branch that remains in code.
-    settings = settings_with_db.model_copy(
-        update={"auto_admit_threshold": 0.6, "auto_reject_threshold": 0.4}
-    )
-    # Score lands between 0.4 and 0.6: agent vocab + popularity floor only,
-    # no LLM dep marker, not maintained, not packaged.
-    cid = await _insert_candidate(
-        session,
-        "github",
-        "x/grey-zone",
-        {
-            "name": "grey-zone",
-            "full_name": "x/grey-zone",
-            "description": "An agent for fun",
-            "stargazers_count": 100,
-        },
-    )
-    result = await run_promoter(session, settings)
-    assert result["pending_review"] >= 1
+def _passed(repo: str, stars: int, **more) -> dict:
+    """What discovery.vet stores for a project that should be listed."""
+    return {
+        "name": repo.split("/")[1], "full_name": repo, "github_repo": repo,
+        "description": "An AI agent.", "stargazers_count": stars,
+        "listing": {"rules": 1, "kind": "agent", "why": "an ai agent"}, **more,
+    }
 
-    payload = (
-        await session.execute(
-            text("SELECT raw_payload FROM discovery_candidates WHERE id = :id"),
-            {"id": cid},
-        )
-    ).scalar_one()
-    assert payload["eligibility"]["decision"] == "pending_review"
-    assert payload["eligibility"]["score"] >= 0.4
+
+async def _listings(session) -> dict[str, tuple]:
+    rows = await session.execute(
+        text("SELECT slug, github_repo, eligibility_status::text FROM agents")
+    )
+    return {r[0]: (r[1], r[2]) for r in rows}
+
+
+@pytest.fixture
+def github_names(monkeypatch):
+    """Where GitHub sends each repo name; unknown names are unchanged."""
+    names: dict[str, str] = {}
+
+    async def current(_http, repo: str) -> str:
+        return names.get(repo.lower(), repo).lower()
+
+    monkeypatch.setattr(promoter, "current_name", current)
+    return names
+
+
+async def test_two_projects_with_one_name_are_both_listed(session, settings_with_db, github_names):
+    await _insert_candidate(session, "github", "amorey/agent-zero", _passed("amorey/agent-zero", 12))
+    await run_promoter(session, settings_with_db)
+    await _insert_candidate(
+        session, "github", "agent0ai/agent-zero", _passed("agent0ai/agent-zero", 17_000)
+    )
+    await run_promoter(session, settings_with_db)
+    assert await _listings(session) == {
+        "agent-zero": ("amorey/agent-zero", "admitted"),
+        "agent0ai-agent-zero": ("agent0ai/agent-zero", "admitted"),
+    }
+
+
+async def test_a_renamed_project_keeps_its_listing(session, settings_with_db, github_names):
+    await _insert_candidate(session, "github", "block/goose", _passed("block/goose", 50))
+    await run_promoter(session, settings_with_db)
+    github_names["block/goose"] = "aaif-goose/goose"
+    await _insert_candidate(session, "github", "aaif-goose/goose", _passed("aaif-goose/goose", 60))
+    await run_promoter(session, settings_with_db)
+    assert await _listings(session) == {"goose": ("aaif-goose/goose", "admitted")}
+
+
+async def test_a_listing_stored_with_dot_git_is_the_same_project(
+    session, settings_with_db, github_names
+):
+    await _insert_candidate(session, "github", "a/tool", _passed("a/tool", 50))
+    await run_promoter(session, settings_with_db)
+    await session.execute(
+        text("UPDATE agents SET github_repo = 'a/tool.git', eligibility_status = 'deprecated'")
+    )
+    await _insert_candidate(session, "npm", "tool-cli", _passed("a/tool", 50))
+    out = await run_promoter(session, settings_with_db)
+    assert (out["admitted"], out["linked"]) == (0, 1)
+    assert await _listings(session) == {"tool": ("a/tool.git", "admitted")}
+
+
+async def test_a_rejected_project_is_listed_once_it_passes(session, settings_with_db):
+    # Turned away in the past on a name alone.
+    await _insert_candidate(
+        session, "github", "OpenHands/OpenHands", {"full_name": "OpenHands/openhands-x"}
+    )
+    assert (await run_promoter(session, settings_with_db))["rejected"] == 1
+    # Seen again without passing: still rejected.
+    seen = Candidate(DiscoverySource.GITHUB, "OpenHands/OpenHands", {"full_name": "x/y"})
+    await insert_candidates(session, [seen])
+    assert (await run_promoter(session, settings_with_db))["candidates_seen"] == 0
+
+    now = Candidate(
+        DiscoverySource.GITHUB, "OpenHands/OpenHands", _passed("OpenHands/OpenHands", 96_000)
+    )
+    await insert_candidates(session, [now])
+    assert (await run_promoter(session, settings_with_db))["admitted"] == 1
+    assert "openhands" in await _listings(session)
+
+
+async def test_popular_projects_go_first_when_there_are_too_many(session, settings_with_db):
+    for name, stars in (("a/small", 20), ("b/huge", 90_000), ("c/mid", 500)):
+        await _insert_candidate(session, "github", name, _passed(name, stars))
+    settings = settings_with_db.model_copy(update={"max_admissions_per_update": 2})
+    await run_promoter(session, settings)
+    assert set(await _listings(session)) == {"huge", "mid"}
+    await run_promoter(session, settings)
+    assert set(await _listings(session)) == {"huge", "mid", "small"}

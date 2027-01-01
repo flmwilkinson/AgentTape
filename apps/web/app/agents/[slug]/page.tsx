@@ -12,11 +12,11 @@ import { FmFactsPanel } from "@/components/fm-facts-panel";
 import { ScoreBreakdownPanel } from "@/components/score-breakdown-panel";
 import { TickerCard } from "@/components/ticker-card";
 
-// 5-minute ISR. Cached HTML keeps serving when the backend is slow or
+// Rebuilt after each hourly data refresh (app/api/revalidate); the timer
+// is a fallback. Cached HTML keeps serving when the backend is slow or
 // unreachable; only first-time renders for an uncached slug actually
-// hit the API. Trade-off: a 5-minute lag on score moves vs a hard
-// outage when Hetzner blips.
-export const revalidate = 300;
+// hit the API.
+export const revalidate = 1800;
 
 const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://agenttape.com";
 
@@ -203,6 +203,14 @@ export default async function AgentPage({
             >
               <ExternalLink className="h-4 w-4" /> Homepage
             </a>
+          )}
+          {agent.eligibility_reasons?.closed_source === true && (
+            <Link
+              href="/methodology#missing"
+              className="text-muted-foreground underline decoration-dotted underline-offset-4 hover:text-foreground"
+            >
+              Closed source: how we score it
+            </Link>
           )}
           <a
             href={`${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8001"}/agents/${slug}/signals.csv?window=30d`}

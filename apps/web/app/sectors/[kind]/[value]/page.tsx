@@ -43,10 +43,9 @@ const VALID_KINDS = [
   "model_dep",
 ];
 
-// 5-minute ISR. Cached HTML keeps serving when the backend is slow or
-// unreachable. Trade-off: a 5-minute lag on cohort moves vs a hard
-// outage when Hetzner blips.
-export const revalidate = 300;
+// Cached; see app/agents/[slug]. Cached HTML keeps serving when the backend is slow or
+// unreachable.
+export const revalidate = 1800;
 
 interface PageParams {
   params: Promise<{ kind: string; value: string }>;

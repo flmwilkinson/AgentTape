@@ -22,7 +22,11 @@ from typing import Any, ClassVar
 
 from ingestion.enums import SignalSource
 from ingestion.sources.base import AgentRow, Ingestor, SignalReading
-from ingestion.sources.name_tokens import fm_search_tokens, word_boundary_regex
+from ingestion.sources.name_tokens import (
+    search_phrase,
+    search_tokens,
+    word_boundary_regex,
+)
 
 log = logging.getLogger(__name__)
 
@@ -51,8 +55,10 @@ class HNMentions7dIngestor(Ingestor):
                 "hitsPerPage": 0,
             }
             is_fm = a.entity_kind == "foundation_model"
-            if is_fm:
-                term = fm_hn_phrase(a.name)
+            phrase = search_phrase(a)
+            exact = is_fm or phrase is not None
+            if exact:
+                term = f'"{phrase}"' if phrase else fm_hn_phrase(a.name)
                 # Honour the quoted phrase, and pull the text so we can
                 # count exact mentions rather than trust nbHits.
                 params["advancedSyntax"] = "true"
@@ -74,7 +80,7 @@ class HNMentions7dIngestor(Ingestor):
             nb_hits = data.get("nbHits")
             if nb_hits is None:
                 return None
-            if is_fm:
+            if exact:
                 count = _exact_count(a, data.get("hits") or [], int(nb_hits))
             else:
                 count = int(nb_hits)
@@ -126,7 +132,7 @@ def _exact_count(a: AgentRow, hits: list[dict[str, Any]], nb_hits: int) -> int:
     """
     if not hits:
         return 0
-    pattern = word_boundary_regex(fm_search_tokens(a))
+    pattern = word_boundary_regex(search_tokens(a))
     matched = sum(1 for h in hits if pattern.search(_hit_text(h)))
     if nb_hits > len(hits):
         return round(matched * nb_hits / len(hits))

@@ -21,7 +21,7 @@ import { Sparkline } from "@/components/sparkline";
 // an upstream call fails or returns empty, the whole section is
 // dropped rather than rendering a half-empty placeholder.
 
-export const revalidate = 300;
+export const revalidate = 1800;
 
 export const metadata: Metadata = {
   title: "This week on AgentTape",

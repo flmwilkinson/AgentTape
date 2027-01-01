@@ -11,13 +11,12 @@ import { MobileRankList, type MobileRankItem } from "@/components/mobile-rank-li
 import { MoverChip } from "@/components/mover-chip";
 import { RankArrow } from "@/components/rank-arrow";
 import { ScoringChangeNote } from "@/components/scoring-change-note";
-import { crossesScoringChange } from "@/lib/scoring-change";
+import { scoringChangesIn } from "@/lib/scoring-change";
 import { WatchToggle } from "@/components/watch-toggle";
 
-// 5-minute ISR. Cached HTML keeps serving when the backend is slow or
-// unreachable. Trade-off: a 5-minute lag on composite moves vs a hard
-// outage when Hetzner blips.
-export const revalidate = 300;
+// Cached; see app/agents/[slug]. Cached HTML keeps serving when the backend is slow or
+// unreachable.
+export const revalidate = 1800;
 
 // Render on first visit, then ISR-cache (same reasoning as
 // agents/[slug]). These used to be pre-built at deploy, but the page
@@ -83,7 +82,7 @@ export default async function IndexDetailPage({
   const first = history[0]?.composite_value ?? null;
   // A 30-day move that spans a scoring change is the formula, not the market.
   const delta =
-    composite != null && first != null && !crossesScoringChange("30d")
+    composite != null && first != null && scoringChangesIn("30d").length === 0
       ? composite - first
       : null;
 

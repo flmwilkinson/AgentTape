@@ -38,10 +38,10 @@ export const metadata: Metadata = {
   },
 };
 
-// 5-minute ISR. Was force-dynamic, which meant every /about hit
+// Cached. Was force-dynamic, which meant every /about hit
 // SSR'd from scratch and waited on /agents + /indexes. Cached HTML
 // is plenty fresh for an "about" page.
-export const revalidate = 300;
+export const revalidate = 1800;
 
 export default async function AboutPage() {
   // Live top-5 application + foundation-model — keeps the page fresh
@@ -155,14 +155,15 @@ export default async function AboutPage() {
             what it is. Every input is published.
           </p>
           <p>
-            We do not curate. The discovery service watches{" "}
-            <strong>GitHub</strong>, <strong>Hugging Face</strong>,{" "}
-            <strong>MCP registries</strong>, <strong>npm</strong> and{" "}
-            <strong>PyPI</strong>, <strong>arXiv</strong>, and{" "}
-            <strong>Hacker News</strong>, plus the{" "}
-            <strong>OpenRouter</strong> model catalogue, then admits
-            agents on its own schedule. If a project starts gaining
-            real traction, it shows up here without anyone asking.
+            Agents are found by software that watches GitHub, MCP
+            registries, npm, PyPI, arXiv and Hacker News. Models come from
+            the OpenRouter catalogue. We check well-known projects by hand
+            so they don&apos;t get missed, and add closed-source products
+            ourselves.{" "}
+            <Link href="/methodology#discovery" className="underline underline-offset-2">
+              How things get listed
+            </Link>
+            .
           </p>
         </div>
       </section>

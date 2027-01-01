@@ -66,7 +66,7 @@ RANKS_JOIN = """LEFT JOIN (
 RANKS_COLS = "ar.rank_now, ar.rank_24h_ago"
 
 
-def _row_to_agent_summary(row: Any) -> dict[str, Any]:
+def agent_summary(row: Any) -> dict[str, Any]:
     """Map a SELECT AGENT_COLS, SCORE_COLS, SCORE_24H_COL row to the AgentSummary shape."""
     score_now = float(row.agent_score) if row.agent_score is not None else None
     score_24h = (
@@ -241,7 +241,7 @@ async def list_agents(
     # TypeVar, which mypy refuses to infer; count(*) is always an int.
     total = cast(int, (await session.execute(text(total_sql), params)).scalar_one())
 
-    return [_row_to_agent_summary(r) for r in rows], total
+    return [agent_summary(r) for r in rows], total
 
 
 # -------------------------------------------------------------- agent detail
@@ -289,7 +289,7 @@ async def get_agent_by_slug(
     row = (await session.execute(text(sql), {"slug": slug})).first()
     if row is None:
         return None
-    summary = _row_to_agent_summary(row)
+    summary = agent_summary(row)
     summary.update(
         hf_org=row.hf_org,
         hf_model_ids=row.hf_model_ids,
@@ -372,17 +372,23 @@ async def compute_retention_badge(
     ).first()
     if row is None:
         return None
+    return retention_badge(
+        row.discovered_at, row.score_now, row.score_at_30d, datetime.now(UTC)
+    )
 
-    discovered_at = row.discovered_at
+
+def retention_badge(
+    discovered_at: datetime | None, now_value: Any, then_value: Any, now: datetime
+) -> dict[str, Any] | None:
     if discovered_at is None:
         return None
-    days_since = (datetime.now(UTC) - discovered_at).days
+    days_since = (now - discovered_at).days
     if days_since < 60:
         return None
-    if row.score_now is None or row.score_at_30d is None:
+    if now_value is None or then_value is None:
         return None
-    score_now = float(row.score_now)
-    score_at_30d = float(row.score_at_30d)
+    score_now = float(now_value)
+    score_at_30d = float(then_value)
     if score_at_30d <= 0:
         return None
 
@@ -414,6 +420,18 @@ async def compute_openrouter_rank(
     None when this agent has no recent reading or fewer than two
     agents have one (no rank distribution to speak of).
     """
+    rows = await openrouter_volumes(session)
+    if len(rows) < 2:
+        return None
+    for idx, (aid, value) in enumerate(rows, start=1):
+        if aid == agent_id:
+            return {"rank": idx, "total": len(rows), "tokens_30d": value}
+    return None
+
+
+async def openrouter_volumes(session: AsyncSession) -> list[tuple[UUID, float]]:
+    """Latest token volume of every admitted model read in the last week,
+    largest first."""
     rows = (
         await session.execute(
             text(
@@ -438,16 +456,7 @@ async def compute_openrouter_rank(
             )
         )
     ).all()
-    if len(rows) < 2:
-        return None
-    for idx, r in enumerate(rows, start=1):
-        if r.agent_id == agent_id:
-            return {
-                "rank": idx,
-                "total": len(rows),
-                "tokens_30d": float(r.value),
-            }
-    return None
+    return [(r.agent_id, float(r.value)) for r in rows]
 
 
 async def _agent_tags(session: AsyncSession, agent_id: UUID) -> list[dict[str, str]]:
@@ -572,6 +581,23 @@ async def benchmarks_for_agent(
     ]
 
 
+async def all_benchmarks(session: AsyncSession) -> list[dict[str, Any]]:
+    """``benchmarks_for_agent`` for every agent, with its ``agent_id``."""
+    rows = await session.execute(
+        text(
+            """
+            SELECT DISTINCT ON (br.agent_id, b.name, b.id)
+                   br.agent_id, b.id AS benchmark_id, b.name AS benchmark_name,
+                   br.captured_at, br.score::float8 AS score,
+                   b.max_score::float8 AS max_score
+            FROM benchmark_results br JOIN benchmarks b ON b.id = br.benchmark_id
+            ORDER BY br.agent_id, b.name, b.id, br.captured_at DESC
+            """
+        )
+    )
+    return [dict(r._mapping) for r in rows]
+
+
 # --------------------------------------------------------------- similar (vibe)
 
 
@@ -607,7 +633,7 @@ async def similar_agents(
     rows = await session.execute(text(sql), {"id": agent_id, "limit": limit})
     out: list[dict[str, Any]] = []
     for r in rows:
-        sim = _row_to_agent_summary(r)
+        sim = agent_summary(r)
         out.append({"agent": sim, "similarity": float(r.similarity)})
     return out
 
@@ -691,7 +717,7 @@ async def get_index_detail(
     for m in member_rows:
         constituents.append(
             {
-                "agent": _row_to_agent_summary(m),
+                "agent": agent_summary(m),
                 "weight": float(m.weight),
                 "added_at": m.added_at,
             }
@@ -915,7 +941,7 @@ async def movers(
     rows = await session.execute(text(sql), params)
     return [
         {
-            "agent": _row_to_agent_summary(r),
+            "agent": agent_summary(r),
             "delta": float(r.delta),
             "score_now": float(r.agent_score) if r.agent_score is not None else 0.0,
             "score_at_window_start": (
@@ -993,7 +1019,7 @@ async def text_search(
     """
     rows = await session.execute(text(sql), params)
     return [
-        {"agent": _row_to_agent_summary(r), "similarity": None}
+        {"agent": agent_summary(r), "similarity": None}
         for r in rows
     ]
 
@@ -1118,7 +1144,7 @@ async def vibe_search(
         text(sql), {"v": str(embedding), "limit": limit}
     )
     return [
-        {"agent": _row_to_agent_summary(r), "similarity": float(r.similarity)}
+        {"agent": agent_summary(r), "similarity": float(r.similarity)}
         for r in rows
     ]
 
@@ -1232,4 +1258,392 @@ async def recent_admissions(
         LIMIT :limit
     """
     rows = await session.execute(text(sql), params)
-    return [_row_to_agent_summary(r) for r in rows]
+    return [agent_summary(r) for r in rows]
+
+
+# --------------------------------------------------------------- sectors
+
+# Verdict thresholds — chosen by feel against a 0–100 score range. The
+# "booming" cut is the same magnitude that draws attention on the
+# /trending page.
+BOOMING = 2.0
+GROWING = 0.5
+COOLING = -0.5
+DECLINING = -2.0
+
+
+def sector_verdict(delta: float | None) -> str:
+    if delta is None:
+        return "no_history"
+    if delta >= BOOMING:
+        return "booming"
+    if delta >= GROWING:
+        return "growing"
+    if delta > COOLING:
+        return "steady"
+    if delta > DECLINING:
+        return "cooling"
+    return "declining"
+
+
+SECTOR_KINDS = ("capability", "deployment", "maturity", "domain", "license")
+
+
+async def sector_history(
+    session: AsyncSession, *, kind: str, value: str, window: str
+) -> list[dict[str, Any]]:
+    """Time-bucketed average AgentScore for the cohort tagged (kind, value)."""
+    if kind not in SECTOR_KINDS:
+        return []
+    delta_map = {
+        "1d": timedelta(days=1),
+        "7d": timedelta(days=7),
+        "30d": timedelta(days=30),
+        "90d": timedelta(days=90),
+    }
+    since = (
+        datetime.now(UTC) - delta_map[window]
+        if window != "all"
+        else datetime(2024, 1, 1, tzinfo=UTC)
+    )
+
+    # Bucket SQL — 5-min uses arithmetic on epoch seconds; the others
+    # use Postgres date_trunc. Picked so each window lands at roughly
+    # the same number of points (~144–288).
+    if window == "1d":
+        bucket_expr = (
+            "to_timestamp(floor(extract(epoch from s.computed_at) / 300) * 300)"
+        )
+    elif window == "7d":
+        bucket_expr = "date_trunc('hour', s.computed_at)"
+    else:
+        bucket_expr = "date_trunc('day', s.computed_at)"
+
+    rows = await session.execute(
+        text(
+            f"""
+            WITH cohort AS (
+                SELECT a.id
+                FROM tags t
+                JOIN agent_tags at ON at.tag_id = t.id
+                JOIN agents a ON a.id = at.agent_id
+                WHERE t.kind = CAST(:kind AS tag_kind)
+                  AND t.value = :value
+                  AND a.eligibility_status = 'admitted'
+            )
+            SELECT {bucket_expr} AS bucket,
+                   AVG(s.agent_score)::float AS avg_score,
+                   COUNT(DISTINCT s.agent_id) AS agents
+            FROM scores s
+            WHERE s.agent_id IN (SELECT id FROM cohort)
+              AND s.computed_at >= :since
+            GROUP BY 1
+            ORDER BY 1 ASC
+            """
+        ),
+        {"kind": kind, "value": value, "since": since},
+    )
+    return [
+        {
+            "captured_at": r.bucket,
+            "avg_score": float(r.avg_score) if r.avg_score is not None else None,
+            "agents": int(r.agents),
+        }
+        for r in rows
+    ]
+
+
+async def sectors(
+    session: AsyncSession, *, kind: str, window: str
+) -> list[dict[str, Any]]:
+    delta_map = {
+        "1d": timedelta(days=1),
+        "7d": timedelta(days=7),
+        "30d": timedelta(days=30),
+    }
+    since = datetime.now(UTC) - delta_map[window]
+
+    # For each tag in the requested kind, average the headline score
+    # over its tagged agents (current) and the agent's score
+    # at-or-before the window start. Agents with no score history
+    # before the window are excluded from the "then" average so the
+    # delta isn't skewed by recent admissions.
+    rows = await session.execute(
+        text(
+            """
+            WITH tag_agents AS (
+                SELECT t.value AS tag_value, t.display_name, a.id AS agent_id,
+                    cs.agent_score AS now_score
+                FROM tags t
+                JOIN agent_tags at ON at.tag_id = t.id
+                JOIN agents a ON a.id = at.agent_id
+                LEFT JOIN current_scores cs ON cs.agent_id = a.id
+                WHERE t.kind = CAST(:kind AS tag_kind)
+                    AND a.eligibility_status = 'admitted'
+            ),
+            then_scores AS (
+                SELECT ta.tag_value, ta.agent_id,
+                    (SELECT s.agent_score FROM scores s
+                     WHERE s.agent_id = ta.agent_id
+                       AND s.computed_at <= :since
+                     ORDER BY s.computed_at DESC LIMIT 1) AS then_score
+                FROM tag_agents ta
+            )
+            SELECT ta.tag_value AS value,
+                MAX(ta.display_name) AS display_name,
+                COUNT(DISTINCT ta.agent_id) AS members,
+                AVG(ta.now_score)::float AS avg_now,
+                AVG(ts.then_score)::float AS avg_then
+            FROM tag_agents ta
+            LEFT JOIN then_scores ts ON ts.agent_id = ta.agent_id
+            GROUP BY ta.tag_value
+            HAVING COUNT(DISTINCT ta.agent_id) >= 1
+            ORDER BY AVG(ta.now_score) DESC NULLS LAST
+            """
+        ),
+        {"kind": kind, "since": since},
+    )
+
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        avg_now = float(r.avg_now) if r.avg_now is not None else None
+        avg_then = float(r.avg_then) if r.avg_then is not None else None
+        delta = (
+            avg_now - avg_then
+            if avg_now is not None and avg_then is not None
+            else None
+        )
+        out.append(
+            {
+                "value": r.value,
+                "display_name": r.display_name,
+                "members": int(r.members),
+                "avg_now": avg_now,
+                "avg_then": avg_then,
+                "delta": delta,
+                "verdict": sector_verdict(delta),
+            }
+        )
+    return out
+
+
+async def sectors_top(
+    session: AsyncSession, *, kind: str, top: int, entity_kind: str | None
+) -> list[dict[str, Any]]:
+    extra_where = ""
+    params: dict[str, Any] = {"kind": kind, "top": top}
+    if entity_kind:
+        extra_where = " AND a.entity_kind = :entity_kind"
+        params["entity_kind"] = entity_kind
+    rows = await session.execute(
+        text(
+            f"""
+            WITH ranked AS (
+                SELECT
+                    t.value AS tag_value,
+                    t.display_name,
+                    a.id, a.slug, a.name, a.entity_kind,
+                    a.homepage_url, a.github_repo,
+                    cs.agent_score AS agent_score,
+                    cs.adoption, cs.quality, cs.momentum, cs.community, cs.efficiency,
+                    s24.score_24h_ago,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY t.value
+                        ORDER BY cs.agent_score DESC NULLS LAST, a.slug ASC
+                    ) AS rn
+                FROM tags t
+                JOIN agent_tags at_ ON at_.tag_id = t.id
+                JOIN agents a ON a.id = at_.agent_id
+                LEFT JOIN current_scores cs ON cs.agent_id = a.id
+                LEFT JOIN LATERAL (
+                    SELECT s.agent_score AS score_24h_ago FROM scores s
+                    WHERE s.agent_id = a.id
+                      AND s.computed_at <= now() - interval '24 hours'
+                    ORDER BY s.computed_at DESC LIMIT 1
+                ) s24 ON true
+                WHERE t.kind = CAST(:kind AS tag_kind)
+                  AND a.eligibility_status = 'admitted'{extra_where}
+            )
+            SELECT * FROM ranked
+            WHERE rn <= :top
+            ORDER BY tag_value ASC, rn ASC
+            """
+        ),
+        params,
+    )
+
+    groups: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        bucket = groups.setdefault(
+            r.tag_value,
+            {
+                "value": r.tag_value,
+                "display_name": r.display_name,
+                "agents": [],
+            },
+        )
+        score_now = float(r.agent_score) if r.agent_score is not None else None
+        score_24h = float(r.score_24h_ago) if r.score_24h_ago is not None else None
+        delta_24h = (
+            score_now - score_24h
+            if score_now is not None and score_24h is not None
+            else None
+        )
+        bucket["agents"].append(
+            {
+                "id": str(r.id),
+                "slug": r.slug,
+                "name": r.name,
+                "entity_kind": r.entity_kind,
+                "homepage_url": r.homepage_url,
+                "github_repo": r.github_repo,
+                "score": {
+                    "agent_score": score_now,
+                    "adoption": float(r.adoption) if r.adoption is not None else None,
+                    "quality": float(r.quality) if r.quality is not None else None,
+                    "momentum": float(r.momentum) if r.momentum is not None else None,
+                    "community": (
+                        float(r.community) if r.community is not None else None
+                    ),
+                    "efficiency": (
+                        float(r.efficiency) if r.efficiency is not None else None
+                    ),
+                    "score_24h_ago": score_24h,
+                    "delta_24h": delta_24h,
+                },
+            }
+        )
+    return list(groups.values())
+
+
+# --------------------------------------------------------------- admin
+
+
+async def admin_status(session: AsyncSession) -> dict[str, Any]:
+    """The part of the page that comes from Postgres. The snapshotter
+    calls this once per window."""
+    return {
+        "admitted_agents": await _admitted_count(session),
+        "candidates_pending_review": await _pending_review_count(session),
+        "last_signal_per_source": await _last_signal_per_source(session),
+        "last_rebalance_per_index": await _last_rebalance_per_index(session),
+        "recent_admissions": await _admin_recent_admissions(session),
+        "benchmarks_coverage": await _benchmarks_coverage(session),
+    }
+
+
+async def _admitted_count(session: AsyncSession) -> int:
+    r = await session.execute(
+        text("SELECT count(*) FROM agents WHERE eligibility_status = 'admitted'")
+    )
+    return int(r.scalar_one())
+
+
+async def _pending_review_count(session: AsyncSession) -> int:
+    r = await session.execute(
+        text(
+            """
+            SELECT count(*) FROM discovery_candidates
+            WHERE promoted_to_agent_id IS NULL
+              AND rejection_reason IS NULL
+            """
+        )
+    )
+    return int(r.scalar_one())
+
+
+async def _last_signal_per_source(session: AsyncSession) -> list[dict[str, Any]]:
+    rows = await session.execute(
+        text(
+            """
+            SELECT source, max(captured_at) AS last_at, count(*) AS n_in_last_hour
+            FROM signals
+            WHERE captured_at > now() - interval '1 hour'
+            GROUP BY source
+            ORDER BY 1
+            """
+        )
+    )
+    return [
+        {
+            "source": r.source,
+            "last_at": r.last_at.isoformat() if r.last_at else None,
+            "count_last_hour": int(r.n_in_last_hour),
+        }
+        for r in rows
+    ]
+
+
+async def _last_rebalance_per_index(session: AsyncSession) -> list[dict[str, Any]]:
+    rows = await session.execute(
+        text(
+            """
+            SELECT i.slug, max(r.run_at) AS last_at, count(r.id) AS total
+            FROM indexes i
+            LEFT JOIN rebalances r ON r.index_id = i.id
+            GROUP BY i.slug
+            ORDER BY i.slug
+            """
+        )
+    )
+    return [
+        {
+            "index": r.slug,
+            "last_at": r.last_at.isoformat() if r.last_at else None,
+            "total_rebalances": int(r.total),
+        }
+        for r in rows
+    ]
+
+
+async def _admin_recent_admissions(session: AsyncSession) -> list[dict[str, Any]]:
+    """Last 24h of admitted agents, newest first. Capped at 30 rows so
+    the admin payload stays small on a busy day."""
+    rows = await session.execute(
+        text(
+            """
+            SELECT slug, name, discovered_via, discovered_at, entity_kind
+            FROM agents
+            WHERE eligibility_status = 'admitted'
+              AND discovered_at > now() - interval '24 hours'
+            ORDER BY discovered_at DESC
+            LIMIT 30
+            """
+        )
+    )
+    return [
+        {
+            "slug": r.slug,
+            "name": r.name,
+            "discovered_via": r.discovered_via,
+            "discovered_at": r.discovered_at.isoformat() if r.discovered_at else None,
+            "entity_kind": r.entity_kind,
+        }
+        for r in rows
+    ]
+
+
+async def _benchmarks_coverage(session: AsyncSession) -> list[dict[str, Any]]:
+    """Per-leaderboard match count + last update — answers "which
+    leaderboards are firing and how many models did each match"."""
+    rows = await session.execute(
+        text(
+            """
+            SELECT b.name,
+                   count(br.agent_id) AS matches,
+                   max(br.captured_at) AS last_at
+            FROM benchmarks b
+            LEFT JOIN benchmark_results br ON br.benchmark_id = b.id
+            GROUP BY b.name
+            ORDER BY matches DESC, b.name
+            """
+        )
+    )
+    return [
+        {
+            "name": r.name,
+            "matches": int(r.matches),
+            "last_at": r.last_at.isoformat() if r.last_at else None,
+        }
+        for r in rows
+    ]

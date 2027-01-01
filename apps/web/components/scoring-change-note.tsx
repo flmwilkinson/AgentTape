@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { SCORING_CHANGED_LABEL, crossesScoringChange } from "@/lib/scoring-change";
+import { scoringChangesIn } from "@/lib/scoring-change";
 
 // Renders only when `window` reaches back past the last formula change.
 export function ScoringChangeNote({
@@ -9,12 +9,13 @@ export function ScoringChangeNote({
   window: string;
   className?: string;
 }) {
-  if (!crossesScoringChange(window)) return null;
+  const changes = scoringChangesIn(window);
+  if (changes.length === 0) return null;
   return (
     <p className={`text-xs text-muted-foreground ${className}`} suppressHydrationWarning>
-      The scoring formula changed on {SCORING_CHANGED_LABEL}, so moves over
+      The scoring formula changed on {changes.join(" and ")}, so moves over
       this window include a one-off jump.{" "}
-      <Link href="/methodology/changelog" className="text-primary hover:underline">
+      <Link href="/methodology#changes" className="text-primary hover:underline">
         What changed
       </Link>
     </p>
