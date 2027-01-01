@@ -23,6 +23,9 @@ DAILY_SIGNALS = "rm:daily:signals"
 BENCHMARKS = "rm:benchmarks"
 RECENT_DAYS = 31
 
+# Written by the scoring service, plain JSON (scoring/breakdown.py).
+BREAKDOWN = "score:breakdown"
+
 # First frames for the realtime service (plain JSON text).
 RT_EVENTS = "rm:rt:events"
 RT_AGENTS = "rm:rt:agents"

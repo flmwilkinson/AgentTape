@@ -206,6 +206,7 @@ SAME = [
     "/agents/agent-00/score-history?window=all&limit=2",
     "/agents/agent-04/benchmarks",
     "/agents/agent-00/benchmarks",
+    "/agents/agent-00/breakdown",
     "/agents/agent-02/similar?limit=4",
     "/agents/agent-11/similar",
     "/indexes",
@@ -284,6 +285,30 @@ async def test_snapshot_answers_like_the_database(session, client, raw_redis, mo
         assert got.status_code == from_db[url].status_code, url
         _close(_comparable(got), _comparable(from_db[url]), url)
     assert (await client.get("/ready")).json()["source"] == "snapshot"
+
+
+async def test_results_say_where_they_place_and_scores_show_their_working(session, client, raw_redis):
+    ids = await _seed(session)
+    bench = (await session.execute(text("SELECT id FROM benchmarks"))).scalar_one()
+    for slug, score in (("agent-00", 30), ("agent-01", 70)):
+        await _exec(
+            session,
+            "INSERT INTO benchmark_results (agent_id, benchmark_id, captured_at, score) "
+            "VALUES (:a, :b, now(), :s)", a=ids[slug], b=bench, s=score,
+        )
+    await session.commit()
+    await _serve_snapshot(session, raw_redis)
+    (row,) = (await client.get("/agents/agent-04/benchmarks")).json()
+    assert (row["score"], row["percentile"], row["position"], row["tested"]) == (55, 50, 2, 3)
+
+    assert (await client.get("/agents/agent-04/breakdown")).json() == {}
+    metric = {"source": "hn_mentions_7d", "score": 60, "share": 1, "raw": 4}
+    await raw_redis.hset(
+        "score:breakdown", str(ids["agent-04"]), json.dumps({"momentum": {"metrics": [metric]}})
+    )
+    shown = (await client.get("/agents/agent-04/breakdown")).json()
+    assert shown["momentum"]["metrics"] == [{**metric, "before": None}]
+    assert (await client.get("/agents/nope/breakdown")).status_code == 404
 
 
 async def test_hourly_build_matches_a_full_one(session, client, raw_redis):

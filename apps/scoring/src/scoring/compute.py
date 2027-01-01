@@ -65,6 +65,7 @@ from scoring.batch import (
     insert_scores,
     load_batch,
 )
+from scoring.breakdown import pillar_breakdown, store_breakdowns
 from scoring.config import Settings, get_settings
 from scoring.enums import SignalSource
 
@@ -1640,6 +1641,25 @@ def _scores_equal(prev: Row[Any], pillars: PillarScores) -> bool:
 # ----------------------------------------------------------- batch
 
 
+def score_breakdown(pillars: PillarScores, settings: Settings) -> dict[str, Any]:
+    """Each rated pillar's metrics, scores and shares, for the site."""
+    kind = pillars.inputs["kind"]
+    groups = {"adoption": _adoption_groups(kind), "community": _community_groups(kind)}
+    return {
+        pillar: pillar_breakdown(
+            pillars.inputs[pillar],
+            [
+                (g.name, tuple(s.value for s in g.sources), g.combine == "best")
+                for g in groups.get(pillar) or ()
+            ],
+            BREADTH_BONUS,
+            1.0 - settings.efficiency_value_weight,
+        )
+        for pillar in PILLARS
+        if getattr(pillars, pillar) is not None
+    }
+
+
 async def recompute_agents(
     session: AsyncSession,
     agent_ids: Iterable[UUID],
@@ -1676,6 +1696,7 @@ async def recompute_agents(
     deduped = unrated = 0
     rows: list[tuple[UUID, dict[str, float | None]]] = []
     events: list[tuple[UUID, dict[str, Any]]] = []
+    breakdowns: dict[UUID, dict[str, Any]] = {}
     for aid in ids:
         pillars = await compute_for_agent(
             session, aid, pop, settings,
@@ -1686,6 +1707,7 @@ async def recompute_agents(
         if pillars.agent_score is None:
             unrated += 1
             continue
+        breakdowns[aid] = score_breakdown(pillars, settings)
         previous = batch.previous.get(aid)
         if previous is not None and _scores_equal(previous, pillars):
             deduped += 1
@@ -1698,6 +1720,7 @@ async def recompute_agents(
     await insert_scores(session, rows)
     await insert_score_events(session, events)
     await session.commit()
+    await store_breakdowns(redis_client, breakdowns)
     # Announce only what is stored.
     for _, payload in events:
         await _publish_score_changed(redis_client, payload)

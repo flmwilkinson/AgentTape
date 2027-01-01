@@ -550,52 +550,46 @@ async def agent_score_history(
 # --------------------------------------------------------------- benchmarks
 
 
+# Latest result per agent and test, with its place among everything
+# tested: the percentile is the one Quality averages (scoring/compute.py).
+_BENCHMARKS_SQL = """
+        WITH latest AS (
+            SELECT DISTINCT ON (agent_id, benchmark_id)
+                   agent_id, benchmark_id, captured_at, score
+            FROM benchmark_results
+            ORDER BY agent_id, benchmark_id, captured_at DESC
+        ), placed AS (
+            SELECT latest.*,
+                   100 * PERCENT_RANK() OVER (PARTITION BY benchmark_id ORDER BY score) AS percentile,
+                   RANK() OVER (PARTITION BY benchmark_id ORDER BY score DESC) AS position,
+                   COUNT(*) OVER (PARTITION BY benchmark_id) AS tested
+            FROM latest
+        )
+        SELECT p.agent_id, b.id AS benchmark_id, b.name AS benchmark_name, p.captured_at,
+               p.score::float8 AS score, b.max_score::float8 AS max_score,
+               p.percentile::float8 AS percentile, p.position, p.tested
+        FROM placed p JOIN benchmarks b ON b.id = p.benchmark_id
+"""
+
+
 async def benchmarks_for_agent(
     session: AsyncSession, agent_id: UUID
 ) -> list[dict[str, Any]]:
-    sql = """
-        WITH latest AS (
-            SELECT br.benchmark_id, br.score, br.captured_at,
-                   ROW_NUMBER() OVER (
-                       PARTITION BY br.benchmark_id ORDER BY br.captured_at DESC
-                   ) AS rn
-            FROM benchmark_results br
-            WHERE br.agent_id = :id
-        )
-        SELECT b.id AS benchmark_id, b.name AS benchmark_name, b.max_score,
-               l.captured_at, l.score
-        FROM latest l JOIN benchmarks b ON b.id = l.benchmark_id
-        WHERE l.rn = 1
-        ORDER BY b.name
-    """
-    rows = await session.execute(text(sql), {"id": agent_id})
-    return [
-        {
-            "benchmark_id": r.benchmark_id,
-            "benchmark_name": r.benchmark_name,
-            "captured_at": r.captured_at,
-            "score": float(r.score),
-            "max_score": float(r.max_score) if r.max_score is not None else None,
-        }
-        for r in rows
-    ]
+    rows = await session.execute(
+        text(f"{_BENCHMARKS_SQL} WHERE p.agent_id = :id ORDER BY b.name, b.id"), {"id": agent_id}
+    )
+    return [dict(r._mapping) for r in rows]
 
 
 async def all_benchmarks(session: AsyncSession) -> list[dict[str, Any]]:
-    """``benchmarks_for_agent`` for every agent, with its ``agent_id``."""
-    rows = await session.execute(
-        text(
-            """
-            SELECT DISTINCT ON (br.agent_id, b.name, b.id)
-                   br.agent_id, b.id AS benchmark_id, b.name AS benchmark_name,
-                   br.captured_at, br.score::float8 AS score,
-                   b.max_score::float8 AS max_score
-            FROM benchmark_results br JOIN benchmarks b ON b.id = br.benchmark_id
-            ORDER BY br.agent_id, b.name, b.id, br.captured_at DESC
-            """
-        )
-    )
+    """``benchmarks_for_agent`` for every agent."""
+    rows = await session.execute(text(f"{_BENCHMARKS_SQL} ORDER BY p.agent_id, b.name, b.id"))
     return [dict(r._mapping) for r in rows]
+
+
+async def breakdown_for_agent(session: AsyncSession, agent_id: UUID) -> dict[str, Any]:
+    """Only Redis has it (see snapshot.model)."""
+    return {}
 
 
 # --------------------------------------------------------------- similar (vibe)

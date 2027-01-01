@@ -15,6 +15,7 @@ from agenttape_api.schemas import (
     AgentSummary,
     BenchmarkResultOut,
     Page,
+    PillarBreakdown,
     SignalSeries,
     SimilarAgent,
 )
@@ -118,6 +119,17 @@ async def get_agent_benchmarks(
         raise HTTPException(status_code=404, detail=f"agent {slug!r} not found")
     rows = await reader.benchmarks_for_agent(agent_id)
     return [BenchmarkResultOut(**r) for r in rows]
+
+
+@router.get("/{slug}/breakdown", response_model=dict[str, PillarBreakdown])
+async def get_agent_breakdown(reader: ReaderDep, slug: str) -> dict[str, PillarBreakdown]:
+    """How each pillar was worked out: every metric's score out of 100
+    and its share. Empty until the next hourly update has scored it."""
+    agent_id = await reader.get_agent_id(slug)
+    if agent_id is None:
+        raise HTTPException(status_code=404, detail=f"agent {slug!r} not found")
+    found = await reader.breakdown_for_agent(agent_id)
+    return {k: PillarBreakdown(**v) for k, v in found.items()}
 
 
 @router.get("/{slug}/signals.csv")
