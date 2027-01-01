@@ -266,6 +266,37 @@ export type SignalSeries = {
   points: { captured_at: string; value: number }[];
 };
 
+export type BenchmarkResult = {
+  benchmark_id: string;
+  benchmark_name: string;
+  captured_at: string;
+  score: number;
+  max_score: number | null;
+  // Share of the other results on this test it beats, and its place.
+  percentile: number | null;
+  position: number | null;
+  tested: number | null;
+};
+
+/** One metric's part in a pillar: score out of 100, share from 0 to 1. */
+export type MetricScore = {
+  source: string;
+  score: number;
+  share: number;
+  raw: number | null;
+  before: number | null;
+};
+/** By pillar. Empty until the next hourly update has scored the agent. */
+export type ScoreBreakdown = Record<
+  string,
+  {
+    metrics: MetricScore[];
+    missing: string[];
+    capped_at: number | null;
+    typical: number | null;
+  }
+>;
+
 export type Mover = {
   agent: AgentSummary;
   delta: number;
@@ -317,15 +348,9 @@ export const api = {
     }),
 
   agentBenchmarks: (slug: string) =>
-    apiFetch<
-      {
-        benchmark_id: string;
-        benchmark_name: string;
-        captured_at: string;
-        score: number;
-        max_score: number | null;
-      }[]
-    >(`/agents/${slug}/benchmarks`),
+    apiFetch<BenchmarkResult[]>(`/agents/${slug}/benchmarks`),
+
+  agentBreakdown: (slug: string) => apiFetch<ScoreBreakdown>(`/agents/${slug}/breakdown`),
 
   agentSimilar: (slug: string, limit = 10) =>
     apiFetch<{ agent: AgentSummary; similarity: number }[]>(
