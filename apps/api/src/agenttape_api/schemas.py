@@ -178,6 +178,25 @@ class BenchmarkResultOut(BaseModel):
     captured_at: datetime
     score: float
     max_score: float | None
+    # Share of the other results on this test it beats, and its place.
+    percentile: float | None = None
+    position: int | None = None
+    tested: int | None = None
+
+
+class MetricScore(BaseModel):
+    source: str
+    score: float  # out of 100
+    share: float  # of the pillar; 0 when it didn't count
+    raw: float | None
+    before: float | None = None  # a week ago (Momentum only)
+
+
+class PillarBreakdown(BaseModel):
+    metrics: list[MetricScore]
+    missing: list[str] = []
+    capped_at: float | None = None
+    typical: float | None = None  # what unmeasurable parts were filled with
 
 
 # ---------------------------------------------------------------- index

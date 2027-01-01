@@ -8,6 +8,7 @@ per-agent series are fetched from Redis when asked for.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
@@ -195,6 +196,11 @@ class ModelReader:
             await self._redis.hget(store.BENCHMARKS, str(agent_id))
         )
         return rows or []
+
+    async def breakdown_for_agent(self, agent_id: UUID) -> dict[str, Any]:
+        raw = await self._redis.hget(store.BREAKDOWN, str(agent_id))
+        found: dict[str, Any] = json.loads(raw) if raw else {}
+        return found
 
     # ------------------------------------------------------------ vectors
 

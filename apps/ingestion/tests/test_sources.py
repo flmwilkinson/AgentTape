@@ -644,6 +644,27 @@ def test_aa_match_models_new_api_creator_names_and_suffix_fallback():
     assert ids["openai-gpt-6"] not in got and ids["acme-gpt-6"] not in got
 
 
+def test_aa_match_models_spelled_differently_by_openrouter():
+    from ingestion.sources.artificial_analysis import match_models
+
+    ids = {s: uuid.uuid4() for s in (
+        "qwen-qwen4-max", "mistral-mistral-5-flash", "amazon-ergo", "tencent-hy4",
+        "tencent-hy4-flash", "openai-gpt-6-3-astra", "xai-grok-4-20",
+    )}
+    models = [
+        _aa("alibaba", "qwen4-max"),  # "max" is its name, not an effort
+        _aa("mistral", "mistral-5-0-flash"),
+        _aa("amazon", "amazon-ergo"),
+        _aa("tencent", "tencent-hy4"),
+        _aa("tencent", "tencent-hy4-flash"),
+        _aa("openai", "gpt-6-3-astra-max"),  # here it is an effort
+        _aa("xai", "grok-4-2"),  # not Grok 4.20
+    ]
+    got = {i: m["slug"] for i, m in match_models(models, ids).items()}
+    del ids["xai-grok-4-20"]
+    assert got == {ids[s]: m["slug"] for s, m in zip(ids, models, strict=False)}
+
+
 def test_aa_new_field_names_speed_and_cost():
     from ingestion.sources.artificial_analysis import (
         BENCHMARK_FIELD_MAP,

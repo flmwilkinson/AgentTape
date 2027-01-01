@@ -201,6 +201,8 @@ _CREATOR_ALIASES: dict[str, tuple[str, ...]] = {
 _EFFORTS = ("max", "xhigh", "high", "medium", "low", "minimal")
 _EFFORT_SUFFIX = re.compile(r"-(" + "|".join(_EFFORTS) + r")$")
 _NONALNUM = re.compile(r"[^a-z0-9]+")
+# "mistral-5-0-flash" is OpenRouter's "mistral-5-flash".
+_POINT_ZERO = re.compile(r"-(\d+)-0(?=-|$)")
 
 
 def _slugify(value: str) -> str:
@@ -238,13 +240,25 @@ def _prefixes(m: dict[str, Any]) -> list[str]:
     return out
 
 
+def _agent_keys(m: dict[str, Any], model_slug: str) -> list[str]:
+    """Agent slugs that would be this model, likeliest first."""
+    keys: list[str] = []
+    for slug in dict.fromkeys((model_slug, _POINT_ZERO.sub(r"-\1", model_slug))):
+        for prefix in _prefixes(m):
+            keys += (f"{prefix}-{slug}", f"{prefix}-{slug}-preview")
+            if slug.startswith(f"{prefix}-"):
+                keys.append(slug)  # AA already says "amazon-ergo"
+    return keys
+
+
 def match_models(
     models: list[dict[str, Any]], agent_slugs: dict[str, UUID]
 ) -> dict[UUID, dict[str, Any]]:
     """Map each matchable agent to the AA model record that describes it.
 
     Tries ``{creator}-{slug}`` with creator aliases, then the same with
-    ``-preview`` appended (OpenRouter keeps "Preview" in names AA drops).
+    ``-preview`` appended (OpenRouter keeps "Preview" in names AA drops),
+    then the other spellings in ``_agent_keys``.
     If no creator prefix fits, falls back to the one agent whose slug
     ends in ``-{slug}``, so a creator renamed on either side doesn't
     drop the model — only when exactly one agent matches.
@@ -267,23 +281,19 @@ def match_models(
             continue
         rank = -1  # exact entries beat any effort variant
         effort = _EFFORT_SUFFIX.search(model_slug)
+        if effort and any(k in agent_slugs for k in _agent_keys(m, model_slug)):
+            effort = None  # part of the name: "Qwen4 Max"
         if effort:
             base = model_slug[: effort.start()]
             if base in plain_slugs:
                 continue  # AA has the plain model; ignore its variants
             model_slug = base
             rank = _EFFORTS.index(effort.group(1))
-        found = False
-        for prefix in _prefixes(m):
-            for key in (f"{prefix}-{model_slug}", f"{prefix}-{model_slug}-preview"):
-                aid = agent_slugs.get(key)
-                if aid is not None:
-                    offer(aid, 0, rank, m)
-                    found = True
-                    break
-            if found:
-                break
-        if found or len(model_slug) < 5:
+        named = next((k for k in _agent_keys(m, model_slug) if k in agent_slugs), None)
+        if named is not None:
+            offer(agent_slugs[named], 0, rank, m)
+            continue
+        if len(model_slug) < 5:
             continue
         tails = (f"-{model_slug}", f"-{model_slug}-preview")
         hits = {aid for slug, aid in agent_slugs.items() if slug.endswith(tails)}

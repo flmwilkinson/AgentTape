@@ -119,6 +119,11 @@ def settings_with_db(migrated_db, monkeypatch):
 class FakeRedis:
     def __init__(self) -> None:
         self.published: list[tuple[str, str]] = []
+        self.hashes: dict[str, dict[str, str]] = {}
+
+    async def hset(self, key: str, mapping: dict[str, str]) -> int:
+        self.hashes.setdefault(key, {}).update(mapping)
+        return len(mapping)
 
     async def publish(self, channel: str, message: str) -> int:
         self.published.append((channel, message))
