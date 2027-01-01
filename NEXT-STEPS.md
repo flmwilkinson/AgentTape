@@ -1,89 +1,73 @@
 # Next steps for Fran
 
 What's left that only you can do (accounts, decisions), as of
-30 December 2026. Start at section 1: the database settings need to be
-changed **before 1 January**.
+1 January 2027. The database is back and the new version is live; nothing
+here is urgent.
 
 | # | What | Where | Time | Status |
 |---|---|---|---|---|
-| 1 | Database settings, then deploy the server | Neon, Vercel, server | 10 min from you | **To do before 1 Jan** |
+| 1 | Keep an eye on the database bill | Neon | 1 min a week in January | Live since 1 Jan |
 | 2 | AdSense: wait, then reapply | AdSense dashboard | 5 min, from mid-January | Waiting (rejected 8 Dec) |
 | 3 | Search Console and Bing | Google / Bing webmaster sites | 15 min | To do |
 | 4 | Build traffic and publish | Anywhere | Ongoing | To do |
-| 5 | Decisions for Claude | Reply in a session | 2 min | 4 waiting on you |
+| 5 | Decisions for Claude | Reply in a session | 2 min | 3 waiting on you |
 
 ---
 
-## 1. Bring the database back, cheaply
+## 1. The database, and what runs by itself
 
 **What happened:** the database (Neon) cost about $128 in December,
-because the old code kept it awake all day. Your spending limit then
-switched it off on 27 December. It comes back on 1 January.
+because the old code kept it awake all day, and your spending limit
+switched it off on 27 December. Since 1 January the new code collects
+data all the time but opens the database once an hour, for a few minutes.
 
-**What changed:** the new code collects data all the time but opens the
-database once an hour, for a few minutes. It keeps its own running
-estimate of the bill, and slows down or stops before $14 a month.
+**What limits the bill now:** Neon is capped at its smallest size
+(0.25 CU) with a $15 spending limit. Our own estimate slows updates down,
+then stops them, before $14 a month.
 
-### You, before 1 January
-
-- [ ] **Neon: cap the size.** Project AgentTape → Branches → your main
-      branch → Computes → Edit. Set the **maximum** (and minimum) to
-      **0.25 CU**, and check that scale to zero is on. This matters most:
-      even if the database never slept, this cap keeps the bill under
-      about $20 a month.
-- [ ] **Neon: raise the spending limit** from $5 to **$15** a month.
-- [ ] **Vercel:** Project → Settings → Environment Variables. Add
-      `REVALIDATE_SECRET` with a long random password you make up. Keep it
-      for the next step, and don't paste it into a chat.
-- [ ] **Server:** add these lines to `/opt/agenttape/.env`, with the same
-      password on the second line:
+- [ ] **Once a week in January:** look at Neon → Billing. It should be
+      heading for well under $10 for the month.
+- [ ] **Optional:** new data shows on the site up to 30 minutes late. To
+      make it immediate, add `REVALIDATE_SECRET` in Vercel (Settings →
+      Environment Variables) with a long random password, and the same one
+      on the server in `/opt/agenttape/.env`:
 
       SITE_REVALIDATE_URL=https://agenttape.com/api/revalidate
       SITE_REVALIDATE_SECRET=<the same password>
-      NEON_MONTHLY_BUDGET_USD=14
-      NEON_COMPUTE_UNITS=0.25
 
-- [ ] **OpenRouter key:** create one at https://openrouter.ai/keys (no
-      credit needed) and add `OPENROUTER_API_KEY=...` to
-      `/opt/agenttape/.env`. It feeds the model traffic figures. Without
-      it, old traffic readings stop counting after 14 days.
+### Finding agents needs nobody
 
-The website password only makes new data show up sooner. Without it,
-pages refresh every 30 minutes instead.
+- **Open-source agents:** judged by rules, from GitHub and the package
+  registries, all day.
+- **Closed-source agents:** once a day the server reads the homepages of
+  popular AI websites. One that plainly calls its product an AI agent is
+  listed. Unsure ones stay off the site and are read again every week.
+- **No AI model is called** to do any of this, so it costs nothing.
 
-### Claude, once the database is back
+If you are curious, this prints what the rules are unsure about. Only
+someone with access to the server can see it:
 
-The server has run the hourly code since 30 December. The newer scoring
-and discovery code adds a database column (migration 0016), so it can
-only be switched on once the database is back.
+    docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m discovery.review
 
-- [ ] Deploy the latest `hourly-window` branch to the server.
-- [ ] Check the first hourly window, the budget estimate, and that
-      `https://api.agenttape.com/ready` says it reads from the snapshot.
-- [ ] Only then merge pull request #4 into `main`, and switch the server
-      to `main`. **Don't merge it sooner:** merging rebuilds the website,
-      and while the API has no data that could replace the good pages
-      people see now with empty ones.
-- [ ] Preview three clean-ups. Each prints a list and writes nothing:
+To overrule the rules, edit `known_sites.json` (websites) or
+`known_projects.json` (GitHub projects) in `apps/discovery/src/discovery/`.
+Suggestions from other people come in as GitHub issues, through the form
+linked in the site's footer.
 
-      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.clean_listings
-      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.audit_listings
-      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m scripts.seed_closed_source
+The only paid AI call left is the short text for each index's weekly
+report, a few cents a month. Without `ANTHROPIC_API_KEY` in the server's
+`.env` a plain summary is used instead.
 
-- [ ] After you have read each list and said OK, run it with `--apply`:
-      - `clean_listings` **permanently deletes** the download readings of
-        wrongly matched packages and takes duplicates out of the rankings.
-        This fixes `juice`, a small repo ranked #2 because it was credited
-        with an unrelated package's 5.6 million downloads. Do it before any
-        Hacker News post.
-      - `audit_listings` takes listings that aren't agents out of the
-        rankings. Their pages keep working.
-      - `seed_closed_source` adds closed-source agents such as GitHub
-        Copilot and Devin.
-- [ ] A day later, and then about once a month, go through the popular
-      projects the rules couldn't decide on. This never touches Neon:
+### Clean-ups run on 1 January
 
-      docker compose -f infra/cloud/docker-compose.cloud.yml exec discovery python -m discovery.review
+You approved all four. A copy of the affected data from before them is on
+the server in `~/backups/before-cleanup-2027-01-01.json`.
+
+- 4,618 benchmark scores that were really prices or percentages.
+- Downloads credited to the wrong projects, and 28 duplicates hidden.
+- 1,515 listings that aren't agents taken out of the rankings. Their
+  pages still work.
+- 13 closed-source agents added, such as Devin and GitHub Copilot.
 
 ### Previous deploy, 20 Dec
 
@@ -109,7 +93,7 @@ docker compose -f infra/cloud/docker-compose.cloud.yml up -d --build
 # `migrate` runs alembic upgrade head before the services start.
 ```
 
-The build takes about 25 minutes, mostly the discovery image. If you
+A first build takes a few minutes; after that, seconds for most changes. If you
 change `/opt/agenttape/.env` while a build is running, run
 `docker compose -f infra/cloud/docker-compose.cloud.yml up -d --force-recreate --no-deps <service>`
 afterwards: compose reads `.env` when the build starts, not when it ends.
