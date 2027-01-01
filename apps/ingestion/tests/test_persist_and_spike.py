@@ -95,6 +95,23 @@ async def test_reading_waits_in_the_queue_then_is_stored_once(session, seeded):
     assert await _signals(session, aid) == [100.0]
 
 
+async def test_token_counts_in_the_hundreds_of_trillions_are_stored(session, seeded):
+    aid = await _make_agent(session)
+    tokens = SignalSource.OPENROUTER_TOKEN_VOLUME_30D
+    await _collect(seeded, aid, 302260058256643.0, source=tokens)
+    await queue.flush(session, seeded)
+    assert await _signals(session, aid) == [302260058256643.0]
+
+
+@pytest.mark.parametrize("bad", [1e24, float("inf"), float("nan")])
+async def test_a_value_too_big_to_store_does_not_block_the_queue(session, seeded, bad):
+    aid = await _make_agent(session)
+    await _collect(seeded, aid, bad)
+    await _collect(seeded, aid, 5.0, minutes=5)
+    assert await queue.flush(session, seeded) == {"stored": 1, "repeats": 0, "left": 0}
+    assert await _signals(session, aid) == [5.0]
+
+
 async def test_unchanged_reading_is_dropped(session, seeded):
     aid = await _make_agent(session)
     await _collect(seeded, aid, 0.1234567)  # stored at 6 decimals

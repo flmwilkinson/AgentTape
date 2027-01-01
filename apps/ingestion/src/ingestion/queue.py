@@ -45,6 +45,8 @@ AGENTS = "cache:agents"
 # About 3 weeks of a database outage at December 2026 volumes.
 STREAM_MAX = 3_000_000
 BATCH = 2000
+# signals.value is numeric(30, 6).
+VALUE_LIMIT = 1e24
 
 
 def _field(agent_id: UUID | str, source: str) -> str:
@@ -145,7 +147,7 @@ async def flush(session: AsyncSession, redis_client: Any, *, budget_s: float = 2
         entries = await redis_client.xrange(STREAM, count=BATCH)
         if not entries:
             break
-        rows = [e for _, e in entries]
+        rows = [e for _, e in entries if _storable(e)]
         doubtful = [r for r in rows if r.get("check")]
         if doubtful:
             current = await _latest_from_db(session, sorted({r["a"] for r in doubtful}))
@@ -167,6 +169,15 @@ async def flush(session: AsyncSession, redis_client: Any, *, budget_s: float = 2
         "repeats": repeats,
         "left": int(await redis_client.xlen(STREAM)),
     }
+
+
+def _storable(entry: dict[str, str]) -> bool:
+    """False for a value the column can't hold. Trying it would fail the
+    batch every window and hold up everything queued behind it."""
+    if abs(float(entry["v"])) < VALUE_LIMIT:  # also False for NaN
+        return True
+    log.error("dropped unstorable reading: %s %s = %s", entry["a"], entry["s"], entry["v"])
+    return False
 
 
 async def _insert_signals(session: AsyncSession, rows: Sequence[dict[str, str]]) -> None:

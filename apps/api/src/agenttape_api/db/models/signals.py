@@ -41,7 +41,7 @@ class Signal(Base):
         Enum(SignalSource, name=PG_NAMES[SignalSource], create_type=False),
         nullable=False,
     )
-    value: Mapped[float] = mapped_column(Numeric(20, 6), nullable=False)
+    value: Mapped[float] = mapped_column(Numeric(30, 6), nullable=False)
 
     __table_args__ = (
         Index(
