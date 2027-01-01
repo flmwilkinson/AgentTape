@@ -15,8 +15,7 @@ class Settings(BaseSettings):
     # Optional API tokens. Scouts work without them but with lower rate limits.
     github_token: str | None = None
 
-    # Optional enrichment. Promoter degrades to rule-only if these are absent.
-    anthropic_api_key: str | None = None
+    # Optional, for search by meaning. Stays within Voyage's free plan.
     voyage_api_key: str | None = None
 
     # New listings per hourly database window, most popular first. Each one

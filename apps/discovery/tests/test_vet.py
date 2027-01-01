@@ -130,8 +130,9 @@ async def test_popular_unclear_projects_go_to_a_person():
     assert await vet.vet(r, gh.client(), SETTINGS, [_link(x) for x in gh.repos]) == []
     assert list(r.hashes[vet.REVIEW]) == ["a/claw"]
     text = report({"HackerAI": json.dumps({"tokens": 5e9, "why": "name not checked yet"})},
-                  r.hashes[vet.REVIEW])
+                  r.hashes[vet.REVIEW], {"ego.app": json.dumps({"rank": 44077, "title": "ego", "why": "?"})})
     assert "HackerAI: 5.0bn tokens" in text and "a/claw: 30,000 stars" in text
+    assert "ego.app: no. 44,077 in the world" in text
 
 
 async def test_foundation_models_pass_and_things_without_a_repo_dont():

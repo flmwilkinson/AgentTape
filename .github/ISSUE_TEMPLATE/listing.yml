@@ -1,0 +1,41 @@
+name: Suggest an agent or a fix
+description: Add an agent or model we've missed, correct a listing, or ask for one to be removed.
+title: "Listing: "
+body:
+  - type: dropdown
+    id: what
+    attributes:
+      label: What should change?
+      options:
+        - Add something that's missing
+        - Correct a listing
+        - Remove a listing
+    validations:
+      required: true
+  - type: input
+    id: name
+    attributes:
+      label: Name of the agent or model
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Link
+      description: Its code on GitHub or its own website. For a listing we already have, its AgentTape page.
+      placeholder: https://
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Details
+      description: For a new one, say what it does. For a fix, say what's wrong and where we can check the right answer.
+    validations:
+      required: true
+  - type: checkboxes
+    id: mine
+    attributes:
+      label: Your connection
+      options:
+        - label: I work on this project

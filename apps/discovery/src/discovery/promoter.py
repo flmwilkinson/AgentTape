@@ -10,7 +10,6 @@ Admission:
   - find the project if it is already listed, under this or an old name
   - otherwise pick a slug nobody else has
   - description and tags from the project's own words
-  - embedding (best-effort) computed for vibe search
   - emit agent_admitted event into the events table + Redis pub/sub
 """
 from __future__ import annotations
@@ -28,7 +27,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from discovery.config import Settings, get_settings
-from discovery.enrichment import compute_embedding, enrich_agent
+from discovery.enrichment import enrich_agent
 from discovery.enums import DiscoverySource, DiscoveryVia
 from discovery.listing import RULES, judge
 from discovery.package_owner import current_name
@@ -69,6 +68,7 @@ async def run_promoter(
             FROM discovery_candidates
             WHERE promoted_to_agent_id IS NULL AND rejection_reason IS NULL
             ORDER BY raw_payload->>'entity_kind' = 'foundation_model' DESC NULLS LAST,
+                     raw_payload->'listing'->>'closed_source' = 'true' DESC NULLS LAST,
                      CASE WHEN raw_payload->>'stargazers_count' ~ '^[0-9]+$'
                           THEN CAST(raw_payload->>'stargazers_count' AS bigint) END
                      DESC NULLS LAST,
@@ -95,6 +95,12 @@ async def run_promoter(
                 reasons: dict[str, Any] = {"foundation_model_catalogue": True}
             elif p.get("listing"):
                 reasons = p["listing"]
+                if reasons.get("closed_source") and (
+                    holder := await _already_listed(session, p)
+                ):
+                    await _reject(session, cand_id, {"kind": "listed already", "as": holder})
+                    rejected += 1
+                    continue
             elif not repo_of(p):
                 # Nothing a claim could be checked against, or a user could run.
                 await _reject(session, cand_id, {"kind": "no repository"})
@@ -123,6 +129,29 @@ async def run_promoter(
 
 
 # ----------------------------------------------------------- admit/reject
+
+
+async def _already_listed(session: AsyncSession, payload: dict[str, Any]) -> str | None:
+    """The listing that has this closed-source product's website or name.
+
+    A name alone isn't proof that it's the same product, but adding a
+    second one under it would be worse than waiting for a person.
+    """
+    found = await session.execute(
+        text(
+            """
+            SELECT slug FROM (
+                SELECT slug, regexp_replace(
+                           lower(homepage_url), '^https?://(www\\.)?([^/:?#]+).*$', '\\2') AS host
+                FROM agents WHERE entity_kind = 'application'
+            ) a
+            WHERE slug = :slug OR host = :domain OR right(host, length(:domain) + 1) = '.' || :domain
+            ORDER BY host = :domain DESC NULLS LAST LIMIT 1
+            """
+        ),
+        {"slug": _make_slug(str(payload.get("name") or "")), "domain": payload.get("domain")},
+    )
+    return found.scalar_one_or_none()
 
 
 async def _find_listing(
@@ -202,9 +231,6 @@ async def _admit(
             return False
 
     enrichment = await enrich_agent(settings, payload, name)
-    embedding = await compute_embedding(
-        settings, f"{name}\n{enrichment.description}"
-    )
 
     # Insert agent. UNIQUE(slug) guarantees idempotency on retries.
     inserted = await session.execute(
@@ -258,12 +284,6 @@ async def _admit(
         agent_id = cast(UUID, existing.scalar_one())
     else:
         agent_id = row[0]
-
-    if embedding is not None:
-        await session.execute(
-            text("UPDATE agents SET embedding = :v WHERE id = :id"),
-            {"v": str(embedding), "id": agent_id},
-        )
 
     # Tags from rule-based enrichment (capability / deployment / etc.).
     for kind, values in enrichment.tags.items():

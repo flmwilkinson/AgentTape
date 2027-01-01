@@ -1,10 +1,11 @@
 import Link from "next/link";
+import { SITE_OWNER, SITE_OWNER_GITHUB, SUGGEST_URL } from "@/lib/site";
 
 export const metadata = {
   title: "Methodology",
   alternates: { canonical: "/methodology" },
   description:
-    "How AgentTape scores AI agents and models: what is measured, the formulas, what the score leaves out, and when the formula changed.",
+    "What AgentTape is and how it scores AI agents and models: what is measured, the formulas, what the score leaves out, and who runs it.",
 };
 
 // Everything on this page describes apps/scoring/src/scoring/compute.py
@@ -77,18 +78,23 @@ const CONTENTS: [string, string][] = [
   ["indexes", "Indexes"],
   ["changes", "When the formula changed"],
   ["check", "Check our work"],
+  ["who", "Who runs AgentTape"],
 ];
 
 export default function MethodologyPage() {
   return (
     <article className="container max-w-3xl py-12 md:py-16">
       <h1 className="editorial text-4xl font-semibold leading-[1.05] md:text-5xl">
-        How the score works
+        How AgentTape works
       </h1>
       <p className="editorial mt-5 text-lg leading-relaxed text-muted-foreground md:text-xl">
-        Every AI agent and model gets an AgentScore from 0 to 100. It is a
-        weighted average of public measurements, calculated by open-source
-        code. Nobody adjusts scores by hand, and they can&apos;t be bought.
+        AgentTape is a live index of AI agents and models. Software finds them
+        and updates their scores every hour. It&apos;s free, with no login.
+      </p>
+      <p className="editorial mt-4 text-lg leading-relaxed text-muted-foreground md:text-xl">
+        Each one gets an AgentScore from 0 to 100: a weighted average of public
+        measurements, calculated by open-source code. Nobody adjusts scores by
+        hand, and they can&apos;t be bought.
       </p>
 
       <nav aria-label="Contents" className="mt-8 border-y border-border py-4">
@@ -245,12 +251,19 @@ P* = the cheapest price among models of equal or better Quality (within 2 points
         <p>
           To catch what the software misses, we check well-known projects by hand
           and compare our list with the apps that send the most traffic through
-          OpenRouter. Popular projects the software can&apos;t place go to a
-          person. Being listed doesn&apos;t mean we recommend something.
+          OpenRouter. Being listed doesn&apos;t mean we recommend something.
         </p>
         <p>
-          Closed-source products such as Devin and GitHub Copilot have no public
-          code to find, so we add those by hand.
+          Closed-source products such as Devin have no public code to find. For
+          those, software reads the homepages of popular AI websites every day.
+          A site is listed when it is among the 200,000 most visited in the
+          world, by the{" "}
+          <Ext href="https://tranco-list.eu">Tranco ranking</Ext>, and plainly
+          calls its product an AI agent. We add a few well-known ones by hand.
+        </p>
+        <p>
+          Missed one, or got something wrong?{" "}
+          <Ext href={SUGGEST_URL}>Suggest an addition or a fix</Ext>.
         </p>
 
         <H2 id="manipulation">Fake stars and other gaming</H2>
@@ -328,7 +341,21 @@ P* = the cheapest price among models of equal or better Quality (within 2 points
             scoring code
           </Ext>{" "}
           is open, including every anchor and weight. If something looks wrong,{" "}
-          <Ext href="https://github.com/flmwilkinson/AgentTape/issues">tell us</Ext>.
+          <Ext href={SUGGEST_URL}>tell us</Ext>.
+        </p>
+
+        <H2 id="who">Who runs AgentTape</H2>
+        <p>
+          <Ext href={SITE_OWNER_GITHUB}>{SITE_OWNER}</Ext> builds and runs it,
+          and writes the{" "}
+          <Link href="/articles" className="text-primary hover:underline">
+            articles
+          </Link>
+          . To ask something,{" "}
+          <Link href="/contact" className="text-primary hover:underline">
+            get in touch
+          </Link>
+          .
         </p>
       </section>
     </article>

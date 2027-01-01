@@ -134,8 +134,7 @@ async def _reset_data(engine: AsyncEngine):
 def settings_with_db(migrated_db, monkeypatch):
     """Point Settings at the test container without a network call."""
     monkeypatch.setenv("DATABASE_URL", _async_url(migrated_db))
-    # Make sure we don't hit Anthropic/Voyage during promoter tests.
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    # Make sure we don't hit Voyage during promoter tests.
     monkeypatch.delenv("VOYAGE_API_KEY", raising=False)
     # Reset the lazy global engine in discovery.db so it picks up the new URL.
     import discovery.db as ddb
