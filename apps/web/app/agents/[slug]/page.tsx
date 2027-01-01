@@ -120,11 +120,12 @@ export default async function AgentPage({
     }
     throw e;
   }
-  const [signals, similar, benchmarks, mainModel] = await Promise.all([
+  const [signals, similar, benchmarks, breakdown, mainModel] = await Promise.all([
     // null, not []: a failed call must not be cached as "no signals".
     api.agentSignals(slug, { window: "30d" }).catch(() => null),
     api.agentSimilar(slug, 6).catch(() => []),
     api.agentBenchmarks(slug).catch(() => null),
+    api.agentBreakdown(slug).catch(() => null),
     mainModelOf(agent),
   ]);
 
@@ -224,14 +225,15 @@ export default async function AgentPage({
           </span>
         </section>
 
-        {/* Unified score breakdown: time-series chart at the top,
-            collapsible per-pillar contributions below. Each pillar
-            row shows its current score, 24h delta, and (when
-            expanded) every signal feeding it with raw + scaled
-            values. Replaces the previous trio of "How computed",
-            "Breakdown chart" and "What moved" panels — same data,
-            one place. */}
-        <ScoreBreakdownPanel slug={slug} agent={agent} signals={signals} initialBenchmarks={benchmarks} />
+        {/* The score over time, then each pillar with the metrics behind
+            it. Test results are under Quality. */}
+        <ScoreBreakdownPanel
+          slug={slug}
+          agent={agent}
+          signals={signals}
+          initialBenchmarks={benchmarks}
+          initialBreakdown={breakdown}
+        />
 
         {/* Foundation-model facts (only renders for FMs). The panel
             surfaces the OpenRouter metadata that's *not* used for
@@ -239,41 +241,6 @@ export default async function AgentPage({
             can still sanity-check what the model is. */}
         {agent.entity_kind === "foundation_model" && (
           <FmFactsPanel facts={agent.facts ?? {}} />
-        )}
-
-        {/* Benchmarks */}
-        {benchmarks && benchmarks.length > 0 && (
-          <section>
-            <SectionHead label="Benchmarks" />
-            <div className="overflow-hidden rounded-md border border-border bg-card">
-              <table className="num w-full text-sm">
-                <thead className="text-xs uppercase tracking-wider text-muted-foreground">
-                  <tr className="border-b border-border">
-                    <th className="px-4 py-2 text-left">Benchmark</th>
-                    <th className="px-4 py-2 text-right">Score</th>
-                    <th className="px-4 py-2 text-right">Max</th>
-                    <th className="px-4 py-2 text-right">Captured</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {benchmarks.map((b) => (
-                    <tr key={b.benchmark_id} className="border-b border-border last:border-b-0">
-                      <td className="px-4 py-2 font-mono">{b.benchmark_name}</td>
-                      <td className="px-4 py-2 text-right font-semibold">
-                        {b.score.toFixed(2)}
-                      </td>
-                      <td className="px-4 py-2 text-right text-muted-foreground">
-                        {b.max_score?.toFixed(2) ?? "—"}
-                      </td>
-                      <td className="px-4 py-2 text-right text-muted-foreground">
-                        {relativeTime(b.captured_at)}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
         )}
 
         {/* Similar */}

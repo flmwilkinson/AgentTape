@@ -166,6 +166,10 @@ export default function MethodologyPage() {
         </p>
 
         <H2 id="formulas">The formulas</H2>
+        <p>
+          Every metric gets a score out of 100. Open any row of the score
+          breakdown on an agent&apos;s page to see them.
+        </p>
         <H3>Counts, such as stars and downloads</H3>
         <Formula>{`score = min(100, 50 × log₁₀(count + 1) / log₁₀(anchor + 1))`}</Formula>
         <p>

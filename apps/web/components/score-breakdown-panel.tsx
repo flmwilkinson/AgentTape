@@ -14,7 +14,14 @@ import {
   YAxis,
 } from "recharts";
 import { cn } from "@/lib/utils";
-import { api, type AgentDetail, type SignalSeries } from "@/lib/api-client";
+import {
+  api,
+  type AgentDetail,
+  type BenchmarkResult,
+  type MetricScore,
+  type ScoreBreakdown,
+  type SignalSeries,
+} from "@/lib/api-client";
 import { LoadError } from "@/components/load-error";
 import { Sparkline } from "@/components/sparkline";
 
@@ -29,6 +36,9 @@ import { Sparkline } from "@/components/sparkline";
 // readers compare the same data in three places. The unified panel
 // lets you see history at the top and drill into the formula by
 // clicking a pillar header — the full math trace appears inline.
+
+const PILLARS = ["adoption", "quality", "momentum", "community", "efficiency"] as const;
+type PillarKey = (typeof PILLARS)[number];
 
 const WINDOWS = [
   { v: "1d", label: "1d" },
@@ -60,218 +70,90 @@ const SERIES = [
   { key: "efficiency", label: "Efficiency", color: PILLAR_COLORS.efficiency, width: 1.5 },
 ] as const;
 
-// Mirror of the unified scoring formula in apps/scoring. Anchors must
-// match compute.py exactly; if either side moves, both must move.
-const ANCHORS: Record<string, number> = {
-  github_stars: 1_000,
-  github_forks: 200,
-  github_contributors: 30,
-  github_commits_7d: 50,
-  github_mentions_7d: 20,
-  hf_downloads_30d: 100_000,
-  hf_likes: 200,
-  npm_weekly: 1_000,
-  pypi_monthly: 10_000,
-  hn_mentions_7d: 10,
-  hn_points_7d: 100,
-  reddit_mentions_7d: 10,
-  reddit_points_7d: 100,
-  bluesky_mentions_7d: 10,
-  stackoverflow_questions_7d: 5,
-  producthunt_upvotes: 100,
-  arxiv_citations: 100,
-  // Migration 0007 anchors — keep in lock-step with scoring/compute.py.
-  docker_pulls_30d: 100_000,
-  crates_downloads_90d: 10_000,
-  github_releases_90d: 6,
-  github_issue_close_rate_30d: 100,
-  wikipedia_views_30d: 100_000,
-  discord_members: 5_000,
-  google_trends_score: 30,
-  // Migration 0008 anchors.
-  openrouter_token_volume_30d: 100_000_000,
-  openrouter_app_tokens_30d: 100_000_000,
-  github_first_response_hours_30d: 24,
-  // Migration 0010 — tech-news mentions (GDELT). Anchor bumped from
-  // 5 to 30 when GDELT replaced the 7-feed RSS scan as the primary
-  // producer (much wider corpus → higher typical counts).
-  news_mentions_30d: 30,
-  // Migration 0011 — Mastodon public-search mentions.
-  mastodon_mentions_7d: 5,
-  // Migration 0014 — foundation-model Community.
-  lmarena_votes: 3_000,
-  hf_derivative_models: 100,
-};
-
-const APPLICATION_PILLARS = {
-  adoption: [
-    "github_stars",
-    "hf_downloads_30d",
-    "npm_weekly",
-    "pypi_monthly",
-    "mcp_registry_listed",
-    "stackoverflow_questions_7d",
-    "producthunt_upvotes",
-    "docker_pulls_30d",
-    "crates_downloads_90d",
-    "news_mentions_30d",
-    "openrouter_app_tokens_30d",
-  ],
-  quality: [
-    "benchmark_score",
-    "github_issue_close_rate_30d",
-    "github_first_response_hours_30d",
-  ],
-  momentum: [
-    "github_stars",
-    "hf_downloads_30d",
-    "npm_weekly",
-    "pypi_monthly",
-    "hn_mentions_7d",
-    "reddit_mentions_7d",
-    "bluesky_mentions_7d",
-    "mastodon_mentions_7d",
-    "github_releases_90d",
-    "google_trends_score",
-  ],
-  community: [
-    "github_contributors",
-    "github_forks",
-    "hn_points_7d",
-    "reddit_points_7d",
-    "bluesky_mentions_7d",
-    "mastodon_mentions_7d",
-    "hf_likes",
-    "discord_members",
-  ],
-};
-
-// Price is scored against the cheapest equally good model and not on a
-// fixed scale (ValueFrontier in compute.py), so the panel shows these
-// readings raw, without a per-signal 0-100 value.
-const FM_EFFICIENCY = [
-  "aa_cost_per_task",
-  "openrouter_price_blended",
-  "output_tokens_per_second",
-];
-
-const FOUNDATION_MODEL_PILLARS = {
-  adoption: [
-    "hf_downloads_30d",
-    "hn_mentions_7d",
-    "reddit_mentions_7d",
-    "bluesky_mentions_7d",
-    "mastodon_mentions_7d",
-    "github_stars",
-    "github_mentions_7d",
-    "wikipedia_views_30d",
-    "openrouter_token_volume_30d",
-    // Repos calling this model — the most direct answer to "how
-    // widely have application developers adopted this model".
-    "github_repos_using_model",
-    "news_mentions_30d",
-  ],
-  quality: ["benchmark_score"],
-  momentum: [
-    "hf_downloads_30d",
-    "hn_mentions_7d",
-    "reddit_mentions_7d",
-    "bluesky_mentions_7d",
-    "mastodon_mentions_7d",
-    "github_mentions_7d",
-    "google_trends_score",
-  ],
-  // COMMUNITY_GROUPS_FOUNDATION_MODEL in compute.py: LMArena voters,
-  // and builders on the open weights.
-  community: ["lmarena_votes", "hf_derivative_models", "hf_likes", "github_contributors"],
+const EXPLAIN: Record<PillarKey, { model: string; agent: string }> = {
+  adoption: { model: "How much it's used.", agent: "How much it's used." },
+  quality: {
+    model: "The average of its test scores. Each is the percentage of other results it beats.",
+    agent: "Test results, and how quickly maintainers deal with issues.",
+  },
+  momentum: {
+    model: "Now compared with a week ago. 50 is no change, 100 is double.",
+    agent: "Now compared with a week ago. 50 is no change, 100 is double.",
+  },
+  community: {
+    model: "Votes on LMArena, and work built on its open weights.",
+    agent: "Contributors, likes and mentions.",
+  },
+  efficiency: {
+    model: "Price compared with equally good models, and speed.",
+    agent: "",
+  },
 };
 
 const SOURCE_LABELS: Record<string, string> = {
   github_stars: "GitHub stars",
   github_forks: "GitHub forks",
-  github_commits_7d: "Commits (7d)",
-  github_contributors: "Contributors",
-  github_mentions_7d: "GitHub mentions (7d)",
-  github_releases_90d: "GitHub releases (90d)",
-  github_issue_close_rate_30d: "Issue close rate (30d)",
-  github_first_response_hours_30d: "Median first-response hours (30d)",
-  github_repos_using_model: "GitHub repos using this model",
-  openrouter_token_volume_30d: "OpenRouter tokens (30d)",
-  openrouter_app_tokens_30d: "OpenRouter tokens sent (30d)",
-  hf_downloads_30d: "HF downloads (30d)",
-  hf_likes: "HF likes",
-  hf_trending_rank: "HF trending rank",
-  npm_weekly: "npm weekly installs",
-  pypi_monthly: "PyPI monthly installs",
+  github_contributors: "GitHub contributors",
+  github_mentions_7d: "GitHub mentions (7 days)",
+  github_releases_90d: "GitHub releases (90 days)",
+  github_issue_close_rate_30d: "Issues closed (30 days)",
+  github_first_response_hours_30d: "Time to first reply on issues",
+  github_repos_using_model: "GitHub projects using it",
+  openrouter_token_volume_30d: "OpenRouter traffic (30 days)",
+  openrouter_app_tokens_30d: "OpenRouter traffic (30 days)",
+  hf_downloads_30d: "Hugging Face downloads (30 days)",
+  hf_likes: "Hugging Face likes",
+  npm_weekly: "npm installs (week)",
+  pypi_monthly: "PyPI installs (month)",
   mcp_registry_listed: "MCP registry listing",
-  hn_points_7d: "HN points (7d)",
-  hn_mentions_7d: "HN mentions (7d)",
-  reddit_points_7d: "Reddit points (7d)",
-  reddit_mentions_7d: "Reddit mentions (7d)",
-  bluesky_mentions_7d: "Bluesky mentions (7d)",
-  stackoverflow_questions_7d: "SO questions (7d)",
+  hn_points_7d: "Hacker News points (7 days)",
+  hn_mentions_7d: "Hacker News mentions (7 days)",
+  reddit_points_7d: "Reddit points (7 days)",
+  reddit_mentions_7d: "Reddit mentions (7 days)",
+  bluesky_mentions_7d: "Bluesky mentions (7 days)",
+  stackoverflow_questions_7d: "Stack Overflow questions (7 days)",
   producthunt_upvotes: "Product Hunt upvotes",
   docker_pulls_30d: "Docker Hub pulls",
-  crates_downloads_90d: "Crates.io downloads (90d)",
-  wikipedia_views_30d: "Wikipedia views (30d)",
+  crates_downloads_90d: "crates.io downloads (90 days)",
+  wikipedia_views_30d: "Wikipedia views (30 days)",
   discord_members: "Discord members",
   google_trends_score: "Google Trends",
-  benchmark_score: "Benchmark score",
+  benchmark_score: "Public test results",
   arxiv_citations: "arXiv citations",
-  news_mentions_30d: "Tech-news mentions (30d)",
-  mastodon_mentions_7d: "Mastodon mentions (7d)",
-  lmarena_votes: "LMArena votes",
-  hf_derivative_models: "Models built on it (HF)",
-  aa_cost_per_task: "Cost per benchmark task ($)",
-  openrouter_price_blended: "Blended price ($/M tokens)",
-  output_tokens_per_second: "Output speed (tokens/s)",
+  news_mentions_30d: "News mentions (30 days)",
+  mastodon_mentions_7d: "Mastodon mentions (7 days)",
+  lmarena_votes: "Votes cast on LMArena",
+  hf_derivative_models: "Models built on it",
+  aa_cost_per_task: "Price",
+  openrouter_price_blended: "Price",
+  output_tokens_per_second: "Output speed",
 };
 
-// Each signal has prerequisites on the agent record. github_stars
-// can only ever exist if the agent has a github_repo; hf_downloads
-// requires an HF org or model id; npm_weekly requires an npm package.
-// We surface this distinction in the UI: "Not yet on file" means
-// ingestion will pick it up, "Not applicable" means it never will.
-function applicabilityFor(source: string, agent: AgentDetail): boolean {
-  switch (source) {
-    case "github_stars":
-    case "github_forks":
-    case "github_commits_7d":
-    case "github_contributors":
-    case "github_mentions_7d":
-      return Boolean(agent.github_repo);
-    case "hf_downloads_30d":
-    case "hf_likes":
-    case "hf_trending_rank":
-    case "hf_derivative_models":
-      return Boolean(agent.hf_org || (agent.hf_model_ids && agent.hf_model_ids.length > 0));
-    case "npm_weekly":
-      return Boolean(agent.package_names && (agent.package_names as Record<string, unknown>).npm);
-    case "pypi_monthly":
-      return Boolean(agent.package_names && (agent.package_names as Record<string, unknown>).pypi);
-    case "arxiv_citations":
-      return Boolean(agent.arxiv_ids && agent.arxiv_ids.length > 0);
-    // Only the busiest apps on OpenRouter are published, so a missing
-    // reading isn't one we're waiting for.
-    case "openrouter_app_tokens_30d":
-      return false;
-    case "mcp_registry_listed":
-      return agent.discovered_via === "mcp_registry";
-    // Benchmark, HN/Reddit/Bluesky/SO/PH mentions: applicable to
-    // anything with a name (everyone has a name).
-    case "benchmark_score":
-    case "hn_mentions_7d":
-    case "hn_points_7d":
-    case "reddit_mentions_7d":
-    case "reddit_points_7d":
-    case "bluesky_mentions_7d":
-    case "stackoverflow_questions_7d":
-    case "producthunt_upvotes":
-      return true;
-    default:
-      return true;
-  }
-}
+const TEST_LABELS: Record<string, string> = {
+  "aa-intelligence-index": "Artificial Analysis Index",
+  "aa-coding-index": "Artificial Analysis Coding Index",
+  "aa-math-index": "Artificial Analysis Math Index",
+  "aa-lcr": "AA-LCR",
+  lmarena: "LMArena",
+  hle: "Humanity's Last Exam",
+  "gpqa-diamond": "GPQA Diamond",
+  scicode: "SciCode",
+  ifbench: "IFBench",
+  "tau-banking": "τ-Bench Banking",
+  "tau2-bench-telecom": "τ²-Bench Telecom",
+  "terminal-bench-2-1": "Terminal-Bench 2.1",
+  "terminal-bench-hard": "Terminal-Bench Hard",
+  "swe-bench-verified": "SWE-bench Verified",
+  livecodebench: "LiveCodeBench",
+  humaneval: "HumanEval",
+  "mmlu-pro": "MMLU-Pro",
+  mmmu: "MMMU",
+  math: "MATH",
+  "math-500": "MATH-500",
+  "aime-2024": "AIME 2024",
+  "aime-2025": "AIME 2025",
+  "open-llm-leaderboard": "Open LLM Leaderboard",
+};
 
 const NO_SIGNALS: SignalSeries[] = [];
 
@@ -281,7 +163,8 @@ interface Props {
   // null when the server couldn't fetch them; the panel then fetches
   // them itself rather than showing "no signals".
   signals: SignalSeries[] | null;
-  initialBenchmarks: Awaited<ReturnType<typeof api.agentBenchmarks>> | null;
+  initialBenchmarks: BenchmarkResult[] | null;
+  initialBreakdown: ScoreBreakdown | null;
 }
 
 export function ScoreBreakdownPanel({
@@ -289,12 +172,15 @@ export function ScoreBreakdownPanel({
   agent,
   signals: initialSignals,
   initialBenchmarks,
+  initialBreakdown,
 }: Props) {
   const [window, setWindow] = useState<Window>("all");
   // Multi-open accordion: opening one pillar leaves any others
-  // already open in place. Adoption is open by default so the
-  // first read shows real signal data, not just collapsed rows.
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(["adoption"]));
+  // already open in place. One starts open so the first read shows
+  // real numbers: test results for a model, use for an agent.
+  const [expanded, setExpanded] = useState<Set<string>>(
+    () => new Set([agent.entity_kind === "foundation_model" ? "quality" : "adoption"]),
+  );
   const toggleExpanded = (key: string) =>
     setExpanded((prev) => {
       const next = new Set(prev);
@@ -321,13 +207,18 @@ export function ScoreBreakdownPanel({
     queryFn: () => api.agentScoreHistory(slug, window),
   });
 
-  // Benchmarks live in their own table (benchmark_results) on the
-  // backend, not in the signals stream. Without this the Quality
-  // pillar display showed "0 signals" while the stored Quality score
-  // was non-null — same data, different fetch path. Pull benchmarks
-  // separately and project them into the signal-state map under the
-  // synthetic "benchmark_score" source name so the rest of the
-  // breakdown UI treats them as a normal Quality signal.
+  // Every metric's score out of 100 and how much it counts, saved by the
+  // scorer. Nothing is re-derived here: a second copy of the formulas
+  // drifted from the first.
+  const breakdownQuery = useQuery({
+    queryKey: ["agent-breakdown", slug],
+    queryFn: () => api.agentBreakdown(slug),
+    initialData: initialBreakdown ?? undefined,
+    staleTime: 5 * 60_000,
+  });
+  const breakdown = breakdownQuery.data;
+
+  // The separate test results behind Quality.
   const { data: benchmarks } = useQuery({
     queryKey: ["agent-benchmarks", slug],
     queryFn: () => api.agentBenchmarks(slug),
@@ -362,58 +253,30 @@ export function ScoreBreakdownPanel({
   };
 
   const isModel = agent.entity_kind === "foundation_model";
-  const pillarMap =
-    isModel
-      ? FOUNDATION_MODEL_PILLARS
-      : APPLICATION_PILLARS;
+  const tests = (benchmarks ?? [])
+    .filter((b) => b.percentile != null)
+    .sort((a, b) => b.percentile! - a.percentile!);
 
-  // Latest reading per signal source + 24h-old reading for delta.
-  // Benchmarks are merged in here so Quality reads as a real signal.
-  const sigState = useMemo(
-    () => buildSignalState(signals, benchmarks ?? [], dayAgo),
-    [signals, benchmarks, dayAgo],
+  // Each metric's readings over time, oldest first, for its sparkline.
+  const history30d = useMemo(
+    () =>
+      new Map(
+        signals.map((s) => [
+          s.source,
+          [...(s.points ?? [])]
+            .sort((a, b) => Date.parse(a.captured_at) - Date.parse(b.captured_at))
+            .map((p) => p.value),
+        ]),
+      ),
+    [signals],
   );
 
-  // Time-series of raw values per source — fuels the per-signal
-  // sparkline that replaces the old standalone /signals chart panel.
-  // Sorted by capture time so the sparkline reads left-to-right.
-  const sigSeriesBySource = useMemo(() => {
-    const out = new Map<string, number[]>();
-    for (const s of signals) {
-      const sorted = [...(s.points ?? [])].sort(
-        (a, b) =>
-          new Date(a.captured_at).getTime() - new Date(b.captured_at).getTime(),
-      );
-      out.set(s.source, sorted.map((p) => p.value));
-    }
-    // Benchmark sparkline = mean of latest score per benchmark, time-
-    // ordered. Each benchmark contributes one point per capture.
-    const bms = (benchmarks ?? []).slice().sort(
-      (a, b) =>
-        new Date(a.captured_at).getTime() - new Date(b.captured_at).getTime(),
-    );
-    if (bms.length > 0) {
-      const series = bms.map((b) =>
-        b.max_score && b.max_score > 0 ? (b.score / b.max_score) * 100 : b.score,
-      );
-      out.set("benchmark_score", series);
-    }
-    return out;
-  }, [signals, benchmarks]);
-
-  // A reading on file settles it: foundation models get Hub signals
-  // through OpenRouter's repo link, not through hf_model_ids.
-  const applicabilityFn = (s: string) =>
-    sigState.has(s) || applicabilityFor(s, agent);
-  const rows: PillarRow[] = [
-    buildPillar("Adoption", "adoption", agent.score?.adoption, pillarDelta("adoption"), pillarMap.adoption, sigState, false, applicabilityFn),
-    buildPillar("Quality", "quality", agent.score?.quality, pillarDelta("quality"), pillarMap.quality, sigState, false, applicabilityFn),
-    buildPillar("Momentum", "momentum", agent.score?.momentum, pillarDelta("momentum"), pillarMap.momentum, sigState, true, applicabilityFn),
-    buildPillar("Community", "community", agent.score?.community, pillarDelta("community"), pillarMap.community, sigState, false, applicabilityFn),
-    ...(isModel
-      ? [buildPillar("Efficiency", "efficiency", agent.score?.efficiency, pillarDelta("efficiency"), FM_EFFICIENCY, sigState, false, applicabilityFn)]
-      : []),
-  ];
+  const pillars = PILLARS.filter((k) => isModel || k !== "efficiency").map((key) => ({
+    key,
+    score: agent.score?.[key],
+    delta24h: pillarDelta(key),
+    working: breakdown?.[key],
+  }));
 
   return (
     <section className="rounded-md border border-border bg-card">
@@ -423,8 +286,7 @@ export function ScoreBreakdownPanel({
             Score breakdown
           </div>
           <div className="text-[11px] text-muted-foreground">
-            The score and its pillars over time. Open a pillar to see the
-            signals behind it.
+            Everything is out of 100. Open a row to see what went into it.
           </div>
         </div>
         <div className="inline-flex rounded-md border border-border bg-background p-0.5">
@@ -524,16 +386,21 @@ export function ScoreBreakdownPanel({
 
       <div className="border-t border-border">
         <div className="border-b border-border px-4 py-2 font-mono text-[10px] uppercase tracking-[0.18em] text-muted-foreground">
-          Pillar contributions
+          How it was worked out
         </div>
         <ul className="divide-y divide-border">
-          {rows.map((r) => {
-            const open = expanded.has(r.key);
+          {pillars.map((p) => {
+            const open = expanded.has(p.key);
+            const count =
+              p.key === "quality" && isModel
+                ? plural(tests.length, "test")
+                : plural(p.working?.metrics.length ?? 0, "metric");
             return (
-              <li key={r.key}>
+              <li key={p.key}>
                 <button
                   type="button"
-                  onClick={() => toggleExpanded(r.key)}
+                  onClick={() => toggleExpanded(p.key)}
+                  aria-expanded={open}
                   className="flex w-full items-center gap-2 px-3 py-2.5 text-left hover:bg-subtle/50 sm:gap-3 sm:px-4"
                 >
                   <ChevronRight
@@ -542,139 +409,58 @@ export function ScoreBreakdownPanel({
                       open && "rotate-90",
                     )}
                   />
-                  {/* Label width relaxed on mobile so a long pillar
-                      ("Community") doesn't collide with the score
-                      number to its right. */}
-                  <span className="shrink-0 font-mono text-[11px] uppercase tracking-wider text-muted-foreground w-20 sm:w-24">
-                    {r.label}
+                  <span className="w-20 shrink-0 font-mono text-[11px] uppercase tracking-wider text-muted-foreground sm:w-24">
+                    {p.key}
                   </span>
-                  <span className="num shrink-0 text-base font-semibold w-14 sm:w-16">
-                    {r.score == null ? "Unrated" : r.score.toFixed(1)}
+                  <span className="w-20 shrink-0">
+                    {p.score == null ? (
+                      <span className="text-base font-semibold">Unrated</span>
+                    ) : (
+                      <OutOf100 value={p.score} className="text-base" />
+                    )}
                   </span>
-                  {/* Signal count is informative but not critical;
-                      hide on phones to keep the row free for the
-                      delta. Reappears above 640px. */}
                   <span className="hidden text-[11px] text-muted-foreground sm:inline">
-                    {signalsQuery.data ? `${r.contributing.length}/${r.total} signals` : ""}
+                    {p.working && p.score != null ? `from ${count}` : ""}
                   </span>
-                  {r.delta24h != null && Math.abs(r.delta24h) >= 0.005 && (
+                  {p.delta24h != null && Math.abs(p.delta24h) >= 0.005 && (
                     <span
                       className={cn(
                         "ml-auto shrink-0 font-mono text-xs",
-                        r.delta24h > 0 ? "text-gain" : "text-loss",
+                        p.delta24h > 0 ? "text-gain" : "text-loss",
                       )}
                     >
-                      {r.delta24h > 0 ? "+" : ""}
-                      {r.delta24h.toFixed(2)}{" "}
-                      <span className="hidden sm:inline">24h</span>
+                      {p.delta24h > 0 ? "+" : ""}
+                      {p.delta24h.toFixed(2)}{" "}
+                      <span className="hidden sm:inline">in 24h</span>
                     </span>
                   )}
                 </button>
                 {open && (
-                  <div className="border-t border-border bg-subtle/30 px-4 py-3 text-sm">
-                    {signalsQuery.isError && r.contributing.length === 0 ? (
+                  <div className="space-y-3 border-t border-border bg-subtle/30 px-4 py-3 text-sm">
+                    <p className="text-muted-foreground">
+                      {EXPLAIN[p.key][isModel ? "model" : "agent"]}
+                    </p>
+                    {breakdownQuery.isError && !p.working ? (
                       <LoadError
-                        onRetry={() => void signalsQuery.refetch()}
-                        retrying={signalsQuery.isFetching}
+                        onRetry={() => void breakdownQuery.refetch()}
+                        retrying={breakdownQuery.isFetching}
                       />
-                    ) : signalsQuery.isLoading ? (
-                      <p className="text-muted-foreground">Loading signals…</p>
-                    ) : r.contributing.length === 0 ? (
-                      <p className="text-muted-foreground">
-                        No signals on file for this pillar yet.
-                        {r.score == null
-                          ? " Until one arrives it counts at 0.75 × the typical score."
-                          : null}
-                      </p>
+                    ) : p.working ? (
+                      <Working
+                        pillar={p.key}
+                        working={p.working}
+                        tests={tests}
+                        isModel={isModel}
+                        history30d={history30d}
+                      />
                     ) : (
-                      <>
-                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                          {r.contributing.map((c) => {
-                            const series = sigSeriesBySource.get(c.source) ?? [];
-                            // Level-vs-rate label disambiguation.
-                            // The same source (e.g. github_stars) can
-                            // appear under both Adoption and Momentum;
-                            // under Adoption we read the current level,
-                            // under Momentum the 7-day growth rate. The
-                            // shared SOURCE_LABEL hid that distinction.
-                            const baseLabel = SOURCE_LABELS[c.source] ?? c.source;
-                            const label =
-                              r.key === "momentum"
-                                ? `${baseLabel} (7-day growth)`
-                                : baseLabel;
-                            return (
-                              <div
-                                key={c.source}
-                                className="rounded-sm border border-border bg-card px-3 py-2"
-                              >
-                                <div className="flex items-center justify-between">
-                                  <span className="text-foreground/85">
-                                    {label}
-                                  </span>
-                                  {c.delta24h != null && c.delta24h !== 0 && (
-                                    <span
-                                      className={cn(
-                                        "font-mono text-xs",
-                                        c.delta24h > 0 ? "text-gain" : "text-loss",
-                                      )}
-                                    >
-                                      {c.delta24h > 0 ? "+" : ""}
-                                      {c.delta24hPctLabel}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="mt-1 flex items-baseline justify-between text-xs text-muted-foreground">
-                                  <span className="num">
-                                    {c.raw_label}
-                                  </span>
-                                  {c.scaled_label && (
-                                    <span className="num">→ {c.scaled_label}</span>
-                                  )}
-                                </div>
-                                <Sparkline
-                                  values={series}
-                                  width={220}
-                                  height={28}
-                                  className="mt-1.5 w-full"
-                                  strokeWidth={1.25}
-                                />
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </>
-                    )}
-                    {/* Signals with no data, folded away. Listed in
-                        full and open by default, these two paragraphs
-                        were the same wording on every agent page and
-                        most of what a reader saw on a thinly-covered
-                        one. */}
-                    {r.missing.length + r.not_applicable.length > 0 && (
-                      <details className="mt-3 text-[11px] text-muted-foreground">
-                        <summary className="cursor-pointer select-none hover:text-foreground">
-                          {r.missing.length + r.not_applicable.length} other{" "}
-                          {r.missing.length + r.not_applicable.length === 1
-                            ? "signal"
-                            : "signals"}{" "}
-                          with no data
-                        </summary>
-                        {r.missing.length > 0 && (
-                          <p className="mt-2">
-                            <span className="text-foreground/70">No reading yet:</span>{" "}
-                            {r.missing.map((s) => SOURCE_LABELS[s] ?? s).join(", ")}
-                          </p>
-                        )}
-                        {r.not_applicable.length > 0 && (
-                          <p className="mt-1">
-                            <span className="text-foreground/70">
-                              Doesn&apos;t apply to this agent:
-                            </span>{" "}
-                            {r.not_applicable
-                              .map((s) => SOURCE_LABELS[s] ?? s)
-                              .join(", ")}
-                          </p>
-                        )}
-                      </details>
+                      <p className="text-muted-foreground">
+                        {breakdownQuery.isLoading
+                          ? "Loading…"
+                          : p.score == null
+                            ? "No data yet. Counts as 0.75 × the typical score."
+                            : "Details appear after the next hourly update."}
+                      </p>
                     )}
                   </div>
                 )}
@@ -687,83 +473,168 @@ export function ScoreBreakdownPanel({
   );
 }
 
+// ----------------------------------------------------------- the working
+
+function Working({
+  pillar,
+  working,
+  tests,
+  isModel,
+  history30d,
+}: {
+  pillar: PillarKey;
+  working: ScoreBreakdown[string];
+  tests: BenchmarkResult[];
+  isModel: boolean;
+  history30d: Map<string, number[]>;
+}) {
+  // For a model, Quality is its tests: show those, not their average.
+  const asTests = pillar === "quality" && isModel && tests.length > 0;
+  // One index of many tests is enough alone; otherwise three are needed.
+  const unfilled = tests.some((t) => t.benchmark_name === "aa-intelligence-index")
+    ? 0
+    : Math.max(0, 3 - tests.length);
+  return (
+    <>
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        {asTests
+          ? tests.map((t) => (
+              <MetricCard
+                key={t.benchmark_id}
+                label={TEST_LABELS[t.benchmark_name] ?? t.benchmark_name}
+                score={t.percentile!}
+                fact={`Scored ${formatResult(t.score)}, ${place(t)}`}
+              />
+            ))
+          : working.metrics.map((m) => (
+              <MetricCard
+                key={m.source}
+                label={SOURCE_LABELS[m.source] ?? m.source}
+                score={m.score}
+                fact={
+                  m.source === "benchmark_score" ? plural(tests.length, "test") : factFor(m, pillar)
+                }
+                weight={m.share > 0 ? `counts for ${Math.round(m.share * 100)}%` : "not counted"}
+                history={history30d.get(m.source)}
+              />
+            ))}
+      </div>
+      {asTests && unfilled > 0 && (
+        <p className="text-muted-foreground">
+          {plural(unfilled, "missing test")} counted as 50.
+        </p>
+      )}
+      {working.capped_at != null && (
+        <p className="text-muted-foreground">Can&apos;t be higher than Quality.</p>
+      )}
+      {working.typical != null && (
+        <p className="text-muted-foreground">
+          Closed source, so parts we can&apos;t measure count as typical.
+        </p>
+      )}
+      {working.missing.length > 0 && !asTests && (
+        <p className="text-[11px] text-muted-foreground">
+          No data: {[...new Set(working.missing.map((s) => SOURCE_LABELS[s] ?? s))].join(", ")}
+        </p>
+      )}
+    </>
+  );
+}
+
+function MetricCard({
+  label,
+  score,
+  fact,
+  weight,
+  history,
+}: {
+  label: string;
+  score: number;
+  fact: string;
+  weight?: string;
+  history?: number[];
+}) {
+  return (
+    <div className="rounded-sm border border-border bg-card px-3 py-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <span className="text-foreground/85">{label}</span>
+        <OutOf100 value={score} className="shrink-0" />
+      </div>
+      <div className="mt-1 flex justify-between gap-3 text-xs text-muted-foreground">
+        <span>{fact}</span>
+        {weight && <span className="shrink-0">{weight}</span>}
+      </div>
+      {history && history.length > 1 && (
+        <Sparkline
+          values={history}
+          width={220}
+          height={28}
+          className="mt-1.5 w-full"
+          strokeWidth={1.25}
+        />
+      )}
+    </div>
+  );
+}
+
+function OutOf100({ value, className }: { value: number; className?: string }) {
+  return (
+    <span className={cn("num font-semibold", className)}>
+      {value.toFixed(1)}
+      <span className="text-[10px] font-normal text-muted-foreground">/100</span>
+    </span>
+  );
+}
+
 // ----------------------------------------------------------- helpers
 
-interface SignalState {
-  latest: number;
-  prior24h: number | null;
+/** What was measured, in words: "193 now, 28 a week ago". */
+function factFor(m: MetricScore, pillar: PillarKey): string {
+  if (m.raw == null) return "";
+  if (pillar === "momentum") {
+    return m.before == null
+      ? `${formatCount(m.raw)} now, new this week`
+      : `${formatCount(m.raw)} now, ${formatCount(m.before)} a week ago`;
+  }
+  switch (m.source) {
+    case "aa_cost_per_task":
+      return `$${formatResult(m.raw)} per task`;
+    case "openrouter_price_blended":
+      return `$${formatResult(m.raw)} per million tokens`;
+    case "output_tokens_per_second":
+      return `${Math.round(m.raw)} tokens a second`;
+    case "github_first_response_hours_30d":
+      return plural(Number(m.raw.toFixed(1)), "hour");
+    case "github_issue_close_rate_30d":
+      return `${Math.round(m.raw)} per 100 opened`;
+    case "mcp_registry_listed":
+      return "Listed";
+    case "openrouter_token_volume_30d":
+    case "openrouter_app_tokens_30d":
+      return `${formatCount(m.raw)} tokens`;
+    default:
+      return formatCount(m.raw);
+  }
 }
 
-type BenchmarkRow = {
-  benchmark_id: string;
-  benchmark_name: string;
-  captured_at: string;
-  score: number;
-  max_score: number | null;
-};
-
-function buildSignalState(
-  signals: SignalSeries[],
-  benchmarks: BenchmarkRow[],
-  cutoff: number | null,
-): Map<string, SignalState> {
-  const out = new Map<string, SignalState>();
-  for (const s of signals) {
-    if (!s.points || s.points.length === 0) continue;
-    const sorted = [...s.points].sort(
-      (a, b) =>
-        new Date(a.captured_at).getTime() - new Date(b.captured_at).getTime(),
-    );
-    const latest = sorted.at(-1)!;
-    const olderPts =
-      cutoff == null
-        ? []
-        : sorted.filter((p) => new Date(p.captured_at).getTime() <= cutoff);
-    const prior = olderPts.length > 0 ? olderPts.at(-1)!.value : null;
-    out.set(s.source, { latest: latest.value, prior24h: prior });
-  }
-  // Benchmarks → synthetic "benchmark_score" signal. Mirrors the
-  // backend formula in scoring/compute._agent_benchmark_score: each
-  // benchmark normalised against its own max_score, then averaged.
-  // That way the panel's "1/2 signals" count and headline maths line
-  // up with what the scoring service actually computed.
-  if (benchmarks.length > 0) {
-    const latestPerBm = new Map<string, BenchmarkRow>();
-    for (const b of benchmarks) {
-      const prev = latestPerBm.get(b.benchmark_id);
-      if (
-        !prev ||
-        new Date(b.captured_at).getTime() > new Date(prev.captured_at).getTime()
-      ) {
-        latestPerBm.set(b.benchmark_id, b);
-      }
-    }
-    const normalized = Array.from(latestPerBm.values()).map((b) =>
-      b.max_score && b.max_score > 0 ? (b.score / b.max_score) * 100 : b.score,
-    );
-    if (normalized.length > 0) {
-      const mean = normalized.reduce((a, b) => a + b, 0) / normalized.length;
-      out.set("benchmark_score", { latest: mean, prior24h: null });
-    }
-  }
-  return out;
+/** "13th of 219" */
+function place(t: BenchmarkResult): string {
+  return `${ordinal(t.position!)} of ${t.tested}`;
 }
 
-function logScale(v: number, anchor: number): number {
-  if (v < 0) v = 0;
-  return Math.min(100, (50 * Math.log10(v + 1)) / Math.log10(anchor + 1));
+function ordinal(n: number): string {
+  const suffix =
+    n % 100 >= 11 && n % 100 <= 13 ? "th" : (["th", "st", "nd", "rd"][n % 10] ?? "th");
+  return `${n}${suffix}`;
 }
 
-function scaleSignal(source: string, value: number): number | null {
-  if (source === "benchmark_score") {
-    return Math.max(0, Math.min(100, value));
-  }
-  if (source === "mcp_registry_listed") {
-    return value > 0 ? 75 : 0;
-  }
-  const anchor = ANCHORS[source];
-  if (anchor == null) return null;
-  return logScale(value, anchor);
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** Up to two decimals, without trailing zeros: 51, 1509, 3.72. */
+function formatResult(n: number): string {
+  return String(n >= 1000 ? Math.round(n) : Number(n.toFixed(2)));
 }
 
 function formatCount(n: number): string {
@@ -782,102 +653,4 @@ function formatTick(t: number, window: Window): string {
     return d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
   }
   return d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
-}
-
-interface ContribRow {
-  source: string;
-  raw_label: string;
-  scaled_label: string | null;
-  delta24h: number | null;
-  delta24hPctLabel: string;
-}
-
-interface PillarRow {
-  label: string;
-  key: string;
-  score: number | null | undefined;
-  total: number;
-  contributing: ContribRow[];
-  missing: string[];          // applicable but no reading yet
-  not_applicable: string[];   // agent doesn't have the prerequisite
-  delta24h: number | null;
-}
-
-type PillarKey = "adoption" | "quality" | "momentum" | "community" | "efficiency";
-
-function buildPillar(
-  label: string,
-  key: PillarKey,
-  score: number | null | undefined,
-  delta24h: number | null,
-  sources: string[],
-  sigState: Map<string, SignalState>,
-  isMomentum: boolean,
-  isApplicable: (source: string) => boolean,
-): PillarRow {
-  const contributing: ContribRow[] = [];
-  const missing: string[] = [];
-  const not_applicable: string[] = [];
-
-  for (const s of sources) {
-    const state = sigState.get(s);
-    if (!state) {
-      // No reading on file. Distinguish "applicable but not yet
-      // ingested" from "this agent has no prerequisite for this
-      // signal" — readers waiting for the former is fine, waiting
-      // for the latter is futile.
-      if (isApplicable(s)) {
-        missing.push(s);
-      } else {
-        not_applicable.push(s);
-      }
-      continue;
-    }
-    const scaledValue = scaleSignal(s, state.latest);
-    if (scaledValue == null && key === "efficiency") {
-      contributing.push({
-        source: s,
-        raw_label: String(Number(state.latest.toPrecision(3))),
-        scaled_label: null,
-        delta24h: null,
-        delta24hPctLabel: "",
-      });
-      continue;
-    }
-    if (scaledValue == null) {
-      missing.push(s);
-      continue;
-    }
-    const rawDelta =
-      state.prior24h != null ? state.latest - state.prior24h : null;
-    const pct =
-      rawDelta != null && state.prior24h != null && state.prior24h !== 0
-        ? (rawDelta / Math.abs(state.prior24h)) * 100
-        : null;
-    contributing.push({
-      source: s,
-      raw_label: isMomentum
-        ? `${formatCount(state.latest)} now`
-        : formatCount(state.latest),
-      scaled_label: scaledValue.toFixed(1),
-      delta24h: rawDelta,
-      delta24hPctLabel:
-        pct != null
-          ? `${pct.toFixed(1)}%`
-          : rawDelta != null
-            ? `${formatCount(rawDelta)}`
-            : "",
-    });
-  }
-
-  return {
-    label,
-    key,
-    score,
-    total: sources.length,
-    contributing,
-    missing,
-    not_applicable,
-    delta24h,
-  };
 }
