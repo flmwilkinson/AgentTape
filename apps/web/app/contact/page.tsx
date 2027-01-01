@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { Metadata } from "next";
 import { Bullets, Ext, H2, P, PolicyHeader } from "@/components/policy-prose";
-import { CONTACT_EMAIL, CONTACT_URL, SITE_OWNER, SITE_OWNER_GITHUB } from "@/lib/site";
+import { CONTACT_EMAIL, CONTACT_URL, SITE_OWNER, SITE_OWNER_GITHUB, SUGGEST_URL } from "@/lib/site";
 
 // Contact page. Reviewers (AdSense included) and readers look for an
 // easy way to reach the person behind a site; GitHub Discussions alone
@@ -58,7 +58,8 @@ export default function ContactPage() {
         </li>
         <li>
           <strong>Something we&apos;ve missed.</strong> Agents are found
-          automatically, but tell us about one that isn&apos;t listed yet.
+          automatically, but tell us about one that isn&apos;t listed yet, by
+          email or with the <Ext href={SUGGEST_URL}>form on GitHub</Ext>.
         </li>
         <li>
           <strong>Press, partnerships and advertising.</strong>

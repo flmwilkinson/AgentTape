@@ -23,7 +23,6 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
 
   const staticPaths: MetadataRoute.Sitemap = [
     "/",
-    "/about",
     "/indexes",
     "/models",
     "/trending",
@@ -45,7 +44,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     url: `${SITE}${path}`,
     lastModified: now,
     changeFrequency: path === "/" ? "always" : "hourly",
-    priority: path === "/" ? 1.0 : path === "/about" ? 0.9 : 0.7,
+    priority: path === "/" ? 1.0 : 0.7,
   }));
 
   // Indexes — small set (≈6 entries) but each is high-value.

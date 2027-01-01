@@ -1,0 +1,16 @@
+{
+  "_README": "Hand-checked answers for closed-source products, by website. 'list' adds one that the rules in sites.py are unsure about; the value is its name. 'no' keeps one out; the value is what it is instead. python -m discovery.review shows the ones waiting for an answer.",
+  "list": {
+    "decagon.ai": "Decagon",
+    "genspark.ai": "Genspark",
+    "lindy.ai": "Lindy",
+    "sierra.ai": "Sierra"
+  },
+  "no": {
+    "coinstats.app": "crypto portfolio tracker",
+    "cursor.com": "now Grok Build, whose agent has public code",
+    "e2b.dev": "sandboxes for agents",
+    "framer.com": "website builder",
+    "promptfoo.dev": "testing tool for agents"
+  }
+}

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { CookieSettingsLink } from "@/components/cookie-settings-link";
+import { SUGGEST_URL } from "@/lib/site";
 
 // Global footer. Lives on every page. Carries the discoverability
 // links that don't earn a slot in the desktop nav, plus the
@@ -34,7 +35,6 @@ const READING: FooterColumn = {
   items: [
     { href: "/articles", label: "Articles" },
     { href: "/methodology", label: "Methodology" },
-    { href: "/about", label: "About" },
     { href: "/contact", label: "Contact" },
     { href: "/privacy", label: "Privacy" },
     { href: "/terms", label: "Terms" },
@@ -59,6 +59,8 @@ const BUILD: FooterColumn = {
       href: "https://github.com/flmwilkinson/AgentTape",
       label: "GitHub",
     },
+    // The form is .github/ISSUE_TEMPLATE/listing.yml.
+    { href: SUGGEST_URL, label: "Suggest an agent or a fix" },
     // Feature requests + discussions go through GitHub. The "new
     // issue with template" URL form prefills the body from the
     // ISSUE_TEMPLATE file in the repo (.github/ISSUE_TEMPLATE/

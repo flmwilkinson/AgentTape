@@ -42,7 +42,7 @@ const TABS: Tab[] = [
 
 // Items in the More sheet — everything not on the bar. Order is rough
 // importance / use-frequency, with "destinations" first and "context"
-// pages (methodology, about) last. Compare lives here so it's still
+// pages (methodology) last. Compare lives here so it's still
 // reachable but doesn't crowd the bottom bar — most mobile sessions
 // don't go straight to Compare without first browsing.
 const MORE: { href: string; label: string; icon: typeof Home }[] = [
@@ -53,7 +53,6 @@ const MORE: { href: string; label: string; icon: typeof Home }[] = [
   { href: "/watchlist", label: "Watchlist", icon: Star },
   { href: "/articles", label: "Articles", icon: BookOpen },
   { href: "/methodology", label: "Methodology", icon: BookOpen },
-  { href: "/about", label: "About", icon: BookOpen },
 ];
 
 export function NavMobile() {

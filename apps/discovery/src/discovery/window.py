@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from discovery.config import get_settings
 from discovery.db import session_factory
+from discovery.enrichment import embed_listings
 from discovery.enums import DiscoverySource
 from discovery.promoter import run_promoter
 from discovery.scouts.base import QUEUE, Candidate, insert_candidates
@@ -42,6 +43,7 @@ async def handle_window(command: dict[str, Any]) -> dict[str, Any]:
         async with session_factory()() as session:
             stored = await store_candidates(session, client)
             promoted = await run_promoter(session, max_seconds=PROMOTER_SECONDS)
-        return {**stored, **promoted}
+            embedded = await embed_listings(session, get_settings())
+        return {**stored, **promoted, "embedded": embedded}
     finally:
         await client.aclose()

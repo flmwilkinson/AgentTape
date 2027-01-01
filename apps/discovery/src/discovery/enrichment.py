@@ -1,46 +1,30 @@
-"""Enrichment for newly-admitted agents.
-
-This used to call Claude for a description and tag list, and Voyage
-for an embedding. Both have been replaced with free local paths so
-the discovery service has no required paid API.
+"""Enrichment for newly-admitted agents. Nothing here is paid for.
 
 Description
-    Use the upstream payload's own description (GitHub repo description,
-    Hugging Face card, MCP registry blurb, npm/PyPI summary). If a usable
-    description is missing, fall back to a templated one-liner derived
-    from the slug + source.
+    The project's own (GitHub description, package summary, ...), or a
+    templated one-liner when it has none.
 
 Tags
-    Three layers, evaluated in order:
-      1. Source-native tags (GitHub topics, HF tags, npm keywords, MCP
-         tags) — these are author-asserted and the most reliable.
-      2. Keyword rules over name + description for the capability axis
-         (e.g. "browser" → browsing, "code" → code-generation).
-      3. Heuristic license inference from the GitHub license SPDX or
-         the PyPI license string.
-    Output is constrained to the same fixed taxonomy that used to be
-    sent to Claude — no invented tags survive.
+    1. What the project tags itself with (GitHub topics, npm keywords).
+    2. Keyword rules over its name and description.
+    3. License from the GitHub or PyPI metadata.
+    Only tags in the fixed taxonomy below are kept.
 
 Embeddings
-    sentence-transformers/all-MiniLM-L6-v2 loaded once per process,
-    runs on CPU. 384-dim output is zero-padded to 1536 to match the
-    pgvector column. Skipped silently if the model fails to load
-    (e.g. offline first-run with no cached weights) — the agent simply
-    won't appear in vibe search until the next backfill.
-
-Claude / Voyage are still consulted as opt-in upgrades when the keys
-are set. Set ``ANTHROPIC_API_KEY`` if you want richer descriptions;
-the local path otherwise gives indistinguishable results for the
-fixed-taxonomy tag list.
+    For search and "similar agents". Made by Voyage, on its free plan, in
+    one request per database window. Without ``VOYAGE_API_KEY`` there are
+    none, and search matches words only.
 """
 from __future__ import annotations
 
-import json
 import logging
 import re
 from dataclasses import dataclass
-from threading import Lock
 from typing import Any
+
+import httpx
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from discovery.config import Settings
 from discovery.package_owner import package_belongs_to
@@ -167,22 +151,9 @@ class Enrichment:
 async def enrich_agent(
     settings: Settings, candidate_payload: dict[str, Any], fallback_name: str
 ) -> Enrichment:
-    """Free local path. Optional Claude upgrade if ``ANTHROPIC_API_KEY`` set."""
+    """Description, tags and packages from what the project says. No paid calls."""
     desc = _description(candidate_payload, fallback_name)
     tags = _tags_from_rules(candidate_payload)
-
-    if settings.anthropic_api_key:
-        try:
-            llm = await _llm_enrich_optional(settings, candidate_payload, fallback_name)
-            if llm is not None:
-                # Prefer the LLM description (richer) but merge tags so
-                # we keep the rule-based ones the LLM might have missed.
-                desc = llm.description or desc
-                for kind, values in (llm.tags or {}).items():
-                    if values:
-                        tags[kind] = list(dict.fromkeys(tags.get(kind, []) + values))[:2]
-        except Exception as e:  # noqa: BLE001
-            log.debug("optional LLM enrichment skipped: %s", e)
 
     # Auto-detect package_names from the GitHub repo (best-effort).
     repo = candidate_payload.get("github_repo") or candidate_payload.get("full_name")
@@ -385,138 +356,67 @@ def _tags_from_rules(payload: dict[str, Any]) -> dict[str, list[str]]:
     return out
 
 
-# ---------------------------------------------------------------- LLM (optional)
-
-
-async def _llm_enrich_optional(
-    settings: Settings, payload: dict[str, Any], fallback_name: str
-) -> Enrichment | None:
-    """Deprecated path — kept available for callers with ANTHROPIC_API_KEY set."""
-    try:
-        from anthropic import AsyncAnthropic
-    except ImportError:
-        return None
-
-    client = AsyncAnthropic(api_key=settings.anthropic_api_key)
-    user_text = json.dumps(_compact_payload(payload))[:6000]
-    msg = await client.messages.create(
-        model="claude-haiku-4-5-20251001",
-        max_tokens=400,
-        system=[
-            {
-                "type": "text",
-                "text": (
-                    "You are an editor for AgentTape. For the JSON below, output "
-                    "STRICT JSON: {\"description\": \"two sentences\", "
-                    "\"tags\": {\"capability\": [...], \"domain\": [...], "
-                    "\"license\": [...], \"deployment\": [...], \"maturity\": [...]}}. "
-                    "Tags MUST come from this taxonomy:\n"
-                    + json.dumps(TAXONOMY)
-                ),
-                "cache_control": {"type": "ephemeral"},
-            }
-        ],
-        messages=[{"role": "user", "content": user_text}],
-    )
-    raw = msg.content[0].text  # type: ignore[union-attr]
-    parsed = json.loads(raw)
-    desc = (parsed.get("description") or "").strip()
-    tags_in = parsed.get("tags") or {}
-    tags_out: dict[str, list[str]] = {}
-    for kind, allowed in TAXONOMY.items():
-        got = tags_in.get(kind) or []
-        tags_out[kind] = [t for t in got if t in allowed][:2]
-    # NOTE: pre-existing bug — detected_packages / model_dep_families are
-    # required fields, so this raises TypeError at runtime (swallowed by
-    # enrich_agent's except). Left as-is pending a behavior decision.
-    return Enrichment(description=desc, tags=tags_out)  # type: ignore[call-arg]
-
-
-def _compact_payload(p: dict[str, Any]) -> dict[str, Any]:
-    keep = {
-        "name", "full_name", "description", "summary", "homepage",
-        "topics", "tags", "language", "license", "stargazers_count",
-        "downloads", "kind", "id", "registry",
-    }
-    return {k: v for k, v in (p or {}).items() if k in keep and v is not None}
-
-
 # ---------------------------------------------------------------- embeddings
 
-
-_st_model: Any = None
-_st_lock = Lock()
-
-
-def _get_local_embedder() -> Any:
-    """Lazy-load sentence-transformers once per process. CPU-friendly."""
-    global _st_model
-    if _st_model is not None:
-        return _st_model
-    with _st_lock:
-        if _st_model is not None:
-            return _st_model
-        try:
-            from sentence_transformers import SentenceTransformer
-
-            _st_model = SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
-            log.info("local embedder loaded (all-MiniLM-L6-v2)")
-        except Exception as e:  # noqa: BLE001
-            log.warning("local embedder unavailable: %s", e)
-            _st_model = False  # sentinel: don't retry
-    return _st_model
+VOYAGE = "https://api.voyageai.com/v1/embeddings"
+# Voyage's free plan takes 3 requests and 10,000 tokens a minute, so the
+# hourly window sends one request that stays well under that.
+EMBED_CHARS = 20_000
 
 
-async def compute_embedding(settings: Settings, text: str) -> list[float] | None:
-    """Local embedding by default. Optional Voyage upgrade if ``VOYAGE_API_KEY`` set.
+async def embed_listings(session: AsyncSession, settings: Settings) -> int:
+    """Give listings without an embedding one, as many as fit in a request.
 
-    Output is zero-padded to 1536 dims to match the existing pgvector
-    column schema, regardless of the upstream model's native dimensionality.
+    Search compares them with a Voyage embedding of what was typed, and
+    vectors from different models can't be compared. Until January 2027 a
+    listing got one from a small local model whenever Voyage was busy. Those
+    have 384 numbers and then zeros; they are replaced here too.
     """
-    if not text:
-        return None
-
-    if settings.voyage_api_key:
-        # Optional upgrade — Voyage embeddings, network call.
-        try:
-            return await _voyage_embedding(settings, text)
-        except Exception as e:  # noqa: BLE001
-            log.warning("voyage embedding failed; falling back to local: %s", e)
-
-    model = _get_local_embedder()
-    if not model:
-        return None
+    if not settings.voyage_api_key:
+        return 0
+    rows = (
+        await session.execute(
+            text(
+                "SELECT id, name || E'\\n' || COALESCE(description, '') AS words FROM agents "
+                "WHERE eligibility_status = 'admitted' AND (embedding IS NULL "
+                "OR vector_norm(subvector(embedding, 385, 16)) = 0) "
+                "ORDER BY embedding IS NULL DESC, created_at DESC LIMIT 200"
+            )
+        )
+    ).all()
+    batch: list[tuple[Any, str]] = []
+    size = 0
+    for r in rows:
+        words = r.words[:2000]
+        if size + len(words) > EMBED_CHARS:
+            break
+        batch.append((r.id, words))
+        size += len(words)
+    if not batch:
+        return 0
     try:
-        # encode is sync; offload to a thread to keep the event loop
-        # responsive during a backfill of dozens of agents.
-        import asyncio
-
-        vec = await asyncio.to_thread(
-            model.encode, text[:4000], normalize_embeddings=True
-        )
-        out = list(map(float, vec))
-        if len(out) < 1536:
-            out = out + [0.0] * (1536 - len(out))
-        return out[:1536]
-    except Exception as e:  # noqa: BLE001
-        log.warning("local embedding failed: %s", e)
-        return None
-
-
-async def _voyage_embedding(settings: Settings, text: str) -> list[float] | None:
-    import httpx
-
-    async with httpx.AsyncClient(timeout=30.0) as http:
-        r = await http.post(
-            "https://api.voyageai.com/v1/embeddings",
-            headers={"Authorization": f"Bearer {settings.voyage_api_key}"},
-            json={"input": [text[:4000]], "model": "voyage-3"},
-        )
-        r.raise_for_status()
-        vec: list[float] = r.json()["data"][0]["embedding"]
-        if len(vec) < 1536:
-            vec = vec + [0.0] * (1536 - len(vec))
-        return vec[:1536]
+        async with httpx.AsyncClient(timeout=30.0) as http:
+            response = await http.post(
+                VOYAGE,
+                headers={"Authorization": f"Bearer {settings.voyage_api_key}"},
+                json={"input": [words for _, words in batch], "model": "voyage-3"},
+            )
+            response.raise_for_status()
+            found = {d["index"]: d["embedding"] for d in response.json()["data"]}
+    except (httpx.HTTPError, KeyError, ValueError) as e:
+        log.warning("embeddings skipped until the next window: %s", e)
+        return 0
+    await session.execute(
+        text("UPDATE agents SET embedding = CAST(:v AS vector) WHERE id = :id"),
+        [
+            # The column has 1,536 places; voyage-3 fills 1,024.
+            {"id": agent_id, "v": str(found[i] + [0.0] * (1536 - len(found[i])))}
+            for i, (agent_id, _) in enumerate(batch)
+            if i in found
+        ],
+    )
+    await session.commit()
+    return len(found)
 
 
 # ----------------------------------------------- package auto-detect

@@ -9,7 +9,7 @@ const withMDX = createMDX({
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // The changelog page became a section of the methodology page.
+  // The changelog and about pages became part of the methodology page.
   async redirects() {
     return [
       {
@@ -17,6 +17,7 @@ const nextConfig: NextConfig = {
         destination: "/methodology#changes",
         permanent: true,
       },
+      { source: "/about", destination: "/methodology", permanent: true },
     ];
   },
   transpilePackages: ["@agenttape/shared"],
