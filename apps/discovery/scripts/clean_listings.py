@@ -28,6 +28,7 @@ from typing import Any
 
 import httpx
 from discovery.config import get_settings
+from discovery.db import _async_url
 from discovery.package_owner import package_belongs_to
 from discovery.promoter import repo_slugs
 from sqlalchemy import text
@@ -133,8 +134,7 @@ async def main() -> None:
     parser.add_argument("--apply", action="store_true", help="write the changes")
     args = parser.parse_args()
 
-    url = get_settings().database_url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    engine = create_async_engine(url)
+    engine = create_async_engine(_async_url(get_settings().database_url))
     seed = json.loads(SEED_PATH.read_text(encoding="utf-8"))
     async with async_sessionmaker(engine)() as session, httpx.AsyncClient(timeout=10) as http:
         lines = await clean_packages(session, http, seed)

@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from discovery.config import get_settings
+from discovery.db import _async_url
 from discovery.promoter import _attach_tag
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -127,10 +128,7 @@ async def seed_products(session: AsyncSession, products: list[dict[str, Any]]) -
 
 async def main(apply: bool) -> None:
     products = json.loads(SEED_PATH.read_text(encoding="utf-8"))["products"]
-    url = get_settings().database_url
-    if url.startswith("postgresql://"):
-        url = "postgresql+asyncpg://" + url[len("postgresql://") :]
-    engine = create_async_engine(url)
+    engine = create_async_engine(_async_url(get_settings().database_url))
     async with async_sessionmaker(engine, expire_on_commit=False)() as session:
         for note in await seed_products(session, products):
             print(note)

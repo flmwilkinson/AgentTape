@@ -29,6 +29,7 @@ from typing import Any
 import httpx
 from discovery import details
 from discovery.config import Settings, get_settings
+from discovery.db import _async_url
 from discovery.listing import judge
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -121,8 +122,7 @@ async def main() -> None:
     settings = get_settings()
     if not settings.github_token:
         raise SystemExit("GITHUB_TOKEN is needed to look the projects up.")
-    url = settings.database_url.replace("postgresql://", "postgresql+asyncpg://", 1)
-    engine = create_async_engine(url)
+    engine = create_async_engine(_async_url(settings.database_url))
     async with async_sessionmaker(engine)() as session, httpx.AsyncClient(timeout=60) as http:
         lines = await audit(session, http, settings)
         if args.apply:
