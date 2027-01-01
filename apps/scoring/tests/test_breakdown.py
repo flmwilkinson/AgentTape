@@ -17,6 +17,7 @@ def _total(pillar: dict) -> float:
     return sum(m["score"] * m["share"] for m in pillar["metrics"])
 
 
+@pytest.mark.usefixtures("_reset_data")
 async def test_shares_times_scores_give_each_pillar(session, settings_with_db, redis_client):
     app = await make_agent(session, slug="app")
     model = await make_agent(session, slug="model")
