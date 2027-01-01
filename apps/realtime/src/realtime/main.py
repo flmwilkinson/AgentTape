@@ -106,12 +106,9 @@ def _client_ip(websocket: WebSocket) -> str:
     return "anonymous"
 
 
-async def _enforce_limit(
-    websocket: WebSocket, stream_key: str
-) -> AbstractAsyncContextManager[None] | None:
+async def _enforce_limit(websocket: WebSocket) -> AbstractAsyncContextManager[None] | None:
     """Reserve a slot or close the socket. Returns the reserve cm or None."""
-    ip = _client_ip(websocket)
-    cm = reserve(ip, stream_key)
+    cm = reserve(_client_ip(websocket))
     try:
         await cm.__aenter__()
     except WSLimitExceeded as e:
@@ -123,7 +120,7 @@ async def _enforce_limit(
 @app.websocket("/ws/ticker")
 async def ws_ticker(websocket: WebSocket) -> None:
     await websocket.accept()
-    cm = await _enforce_limit(websocket, "/ws/ticker")
+    cm = await _enforce_limit(websocket)
     if cm is None:
         return
     conn = Connection(["events.global"])
@@ -146,7 +143,7 @@ async def ws_agent(websocket: WebSocket, slug: str) -> None:
         await websocket.close(code=4404, reason="agent not found")
         return
 
-    cm = await _enforce_limit(websocket, f"/ws/agent/{slug}")
+    cm = await _enforce_limit(websocket)
     if cm is None:
         return
     conn = Connection([f"events.agent.{slug}"])
@@ -169,7 +166,7 @@ async def ws_index(websocket: WebSocket, slug: str) -> None:
         await websocket.close(code=4404, reason="index not found")
         return
 
-    cm = await _enforce_limit(websocket, f"/ws/index/{slug}")
+    cm = await _enforce_limit(websocket)
     if cm is None:
         return
     conn = Connection([f"events.index.{slug}"])
@@ -226,11 +223,30 @@ async def ws_watchlist(websocket: WebSocket) -> None:
 
 
 async def _forward_ws(conn: Connection, websocket: WebSocket) -> None:
-    async for frame in conn.messages():
-        try:
+    """Send frames until the visitor leaves.
+
+    Listening for the disconnect as well as sending is what frees their
+    slot straight away. Sending alone only found out at the next frame,
+    up to a heartbeat (20s) later.
+    """
+
+    async def send() -> None:
+        async for frame in conn.messages():
             await websocket.send_json(frame)
-        except (WebSocketDisconnect, RuntimeError):
-            return
+
+    async def until_disconnect() -> None:
+        while (await websocket.receive())["type"] != "websocket.disconnect":
+            pass
+
+    tasks = {asyncio.create_task(send()), asyncio.create_task(until_disconnect())}
+    try:
+        await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+    finally:
+        for t in tasks:
+            t.cancel()
+        # Collects the cancellations, and any send that lost the race
+        # with the disconnect.
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 # ---------------------------------------------------------------- sse
