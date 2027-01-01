@@ -1,16 +1,49 @@
 {
   "_README": "Hand-checked answers for closed-source products, by website. 'list' adds one that the rules in sites.py are unsure about; the value is its name. 'no' keeps one out; the value is what it is instead. python -m discovery.review shows the ones waiting for an answer.",
   "list": {
+    "alhena.ai": "Alhena AI",
+    "augmentcode.com": "Augment Code",
+    "capy.ai": "Capy",
+    "cue.im": "Cue",
     "decagon.ai": "Decagon",
+    "eesel.ai": "eesel AI",
+    "forethought.ai": "Forethought",
     "genspark.ai": "Genspark",
+    "gomega.ai": "Mega",
+    "kore.ai": "Kore.ai",
+    "limechat.ai": "LimeChat",
     "lindy.ai": "Lindy",
-    "sierra.ai": "Sierra"
+    "matador.ai": "Matador AI",
+    "poly.ai": "PolyAI",
+    "quickchat.ai": "Quickchat AI",
+    "sierra.ai": "Sierra",
+    "skywork.ai": "Skywork"
   },
   "no": {
+    "aitopia.ai": "collection of AI generators",
+    "apiiro.com": "security software",
+    "avo.app": "data quality tool",
+    "bettermode.com": "community platform",
+    "cartesia.ai": "voice models for developers",
     "coinstats.app": "crypto portfolio tracker",
+    "convex.dev": "backend for developers",
+    "creati.ai": "directory of AI tools",
     "cursor.com": "now Grok Build, whose agent has public code",
+    "designs.ai": "design tools",
+    "developer.salesforce.com": "developer documentation",
     "e2b.dev": "sandboxes for agents",
+    "easemate.ai": "image and video generator",
+    "fly.io": "hosting",
     "framer.com": "website builder",
-    "promptfoo.dev": "testing tool for agents"
+    "mondaycrm.ai": "CRM software",
+    "notion.com": "workspace app",
+    "pachat.ai": "app for chatting with other agents",
+    "promptfoo.dev": "testing tool for agents",
+    "sardine.ai": "fraud prevention software",
+    "sarvam.ai": "model maker",
+    "truu.ai": "security software",
+    "vercel.com": "hosting",
+    "visionstory.ai": "video generator",
+    "zendesk.fr": "French site of zendesk.com"
   }
 }

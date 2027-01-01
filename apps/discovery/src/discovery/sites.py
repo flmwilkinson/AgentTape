@@ -208,11 +208,15 @@ def product_name(home: Home) -> str:
         return by_hand
     label = home.domain.split(".")[0]
     plain = re.sub(r"[^a-z0-9]", "", label.lower())
+    # "gominimal.ai" is Minimal AI.
+    short = re.sub(r"^(go|get|try|use|join)(?=\w{3})", "", plain)
     options = [home.site_name, *re.split(r"\s*[|:·•–—]\s*|\s+-\s+", home.title)]
     for o in options:
         o = re.sub(r"[™®©]", "", o).strip(" .,")
         same = re.sub(r"[^a-z0-9]", "", o.lower().replace("&", "and"))
-        if same and len(o.split()) <= 3 and same in {plain, plain + "ai", plain.removesuffix("ai")}:
+        if same and len(o.split()) <= 3 and same in {
+            plain, plain + "ai", plain.removesuffix("ai"), short, short + "ai"
+        }:
             return o
     return label[:1].upper() + label[1:]
 

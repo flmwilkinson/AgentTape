@@ -79,6 +79,8 @@ def test_names_are_written_the_way_the_site_writes_them():
     assert product_name(Home("harpa.ai", "HARPA AI Browser Agent", "HARPA AI")) == "HARPA AI"
     assert product_name(_home("Jack & Jill: where people meet", domain="jackandjill.ai")) == "Jack & Jill"
     assert product_name(_home("Any title", domain="sierra.ai")) == "Sierra"
+    assert product_name(Home("gominimal.ai", "Minimal - AI Customer Support Agents", "Minimal AI")) == "Minimal AI"
+    assert product_name(_home("Golf coach", domain="golfcoach.ai")) == "Golf coach"
 
 
 def test_a_homepage_is_read_whatever_order_its_tags_are_in():
