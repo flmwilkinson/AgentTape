@@ -381,6 +381,39 @@ async def test_efficiency_is_value_against_the_frontier(
     assert got["weak"].efficiency == pytest.approx(100.0)
 
 
+async def test_artificial_analysis_index_is_a_full_rating_on_its_own(session, _reset_data):
+    """The index combines many tests. A new model that tops it and has
+    nothing else yet isn't marked down; topping any other single test is."""
+    from scoring.compute import (  # type: ignore
+        COMPOSITE_BENCHMARK,
+        _agent_benchmark_score,
+        _all_agent_benchmark_percentiles,
+    )
+
+    from tests.conftest import add_benchmark_result, make_agent  # type: ignore
+
+    old = await make_agent(session, slug="old")
+    new = await make_agent(session, slug="new")
+    arena_only = await make_agent(session, slug="arena-only")
+    for aid, name, score in (
+        (old, COMPOSITE_BENCHMARK, 40.0),
+        (new, COMPOSITE_BENCHMARK, 65.0),
+        (old, "lmarena", 1400.0),
+        (arena_only, "lmarena", 1500.0),
+    ):
+        await add_benchmark_result(session, aid, name, score)
+    await session.commit()
+
+    coverage: dict = {}
+    q = await _all_agent_benchmark_percentiles(session, coverage=coverage)
+    assert q[new] == 100.0
+    assert q[old] == 0.0
+    assert q[arena_only] == pytest.approx(200 / 3)
+    assert (coverage[new], coverage[old], coverage[arena_only]) == (3, 3, 1)
+    for aid in (new, old, arena_only):
+        assert await _agent_benchmark_score(session, aid) == pytest.approx(q[aid])
+
+
 async def test_unbenchmarked_model_cannot_buy_value_with_price(
     session, settings_with_db, redis_client
 ):

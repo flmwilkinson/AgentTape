@@ -642,6 +642,18 @@ case the floor was added for (Gemini 3 Flash Preview at 98.1 from one
 LMArena row, above Claude Opus 4.7) would read 65."""
 
 
+COMPOSITE_BENCHMARK = "aa-intelligence-index"
+"""Artificial Analysis's index of many separate tests, all run by them.
+
+It meets the coverage floor on its own. Since late October 2026 it is
+the only result AA gives free users for a new model, so counting it as
+one test of three capped every new flagship: Claude Opus 5.6, top of the
+index, read Quality 67 and ranked #78. Checked on the 108 models with
+five or more results, scoring each as if only its index and LMArena
+results existed: the old rule marked strong models down by 14 points on
+average, this one by 2."""
+
+
 def benchmark_quality(
     n: int | None, mean_pct: float | None, partial: bool = True
 ) -> float | None:
@@ -683,7 +695,8 @@ async def _all_agent_benchmark_percentiles(
     ``benchmark_quality``: agents below ``MIN_BENCHMARK_COVERAGE`` are
     filled toward the 50th percentile (``partial``) or left None.
     ``coverage``, when given, is filled with each agent's benchmark
-    count (the value frontier only trusts full coverage).
+    count (the value frontier only trusts full coverage). An agent with
+    ``COMPOSITE_BENCHMARK`` counts as fully covered.
     """
     r = await session.execute(
         text(
@@ -697,19 +710,23 @@ async def _all_agent_benchmark_percentiles(
             percentiles AS (
                 SELECT
                     agent_id,
+                    benchmark_id,
                     100.0 * PERCENT_RANK() OVER (
                         PARTITION BY benchmark_id ORDER BY score
                     ) AS pct
                 FROM latest_per_pair
             )
             SELECT
-                agent_id,
-                count(*)::int AS n,
-                AVG(pct)::float AS mean_pct
-            FROM percentiles
-            GROUP BY agent_id
+                p.agent_id,
+                CASE WHEN bool_or(b.name = :composite)
+                     THEN GREATEST(count(*), :floor) ELSE count(*) END::int AS n,
+                AVG(p.pct)::float AS mean_pct
+            FROM percentiles p
+            JOIN benchmarks b ON b.id = p.benchmark_id
+            GROUP BY p.agent_id
             """
-        )
+        ),
+        {"composite": COMPOSITE_BENCHMARK, "floor": MIN_BENCHMARK_COVERAGE},
     )
     out: dict[UUID, float | None] = {}
     for row in r:
@@ -774,19 +791,26 @@ async def _agent_benchmark_score(
                 -- 0-100 quality contribution.
                 SELECT
                     agent_id,
+                    benchmark_id,
                     100.0 * PERCENT_RANK() OVER (
                         PARTITION BY benchmark_id ORDER BY score
                     ) AS pct
                 FROM latest_per_pair
             )
             SELECT
-                count(*)::int AS n,
-                AVG(pct)::float AS mean_pct
-            FROM percentiles
-            WHERE agent_id = :aid
+                CASE WHEN bool_or(b.name = :composite)
+                     THEN GREATEST(count(*), :floor) ELSE count(*) END::int AS n,
+                AVG(p.pct)::float AS mean_pct
+            FROM percentiles p
+            JOIN benchmarks b ON b.id = p.benchmark_id
+            WHERE p.agent_id = :aid
             """
         ),
-        {"aid": agent_id},
+        {
+            "aid": agent_id,
+            "composite": COMPOSITE_BENCHMARK,
+            "floor": MIN_BENCHMARK_COVERAGE,
+        },
     )
     row = r.first()
     if row is None:

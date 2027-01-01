@@ -268,280 +268,76 @@ async def test_arxiv_mentions_counts_entries():
 # ---------------------------------------------------------------- benchmarks
 
 
-async def test_benchmarks_emits_per_benchmark_and_mean():
-    """fetch() must populate both outputs from one pass:
+def _llm_stats(*rows: tuple[str, str, str], headings: str = "# Model Score Size Cost") -> str:
+    """An llm-stats table. Each row is (model, score, cost)."""
+    head = "".join(f"<th><button>{h}</button></th>" for h in headings.split())
+    body = "".join(
+        f"<tr><td>{i}</td><td><a>{model}</a><div>OpenAI</div></td>"
+        f"<td><button>{score}</button></td><td>—</td><td>{cost}</td></tr>"
+        for i, (model, score, cost) in enumerate(rows, 1)
+    )
+    return f"<table><tr>{head}</tr>{body}</table>"
 
-    - ``_per_benchmark`` (side store, consumed by run() to write
-      benchmark_results rows) — one hit per (agent, site) match
-    - return value: one SignalReading per agent whose value is the
-      mean of normalised per-benchmark scores. The mean preserves
-      the existing dedupe + spike machinery on the signals table
-      and matches what _agent_benchmark_score does at pillar time,
-      so the two views stay numerically consistent.
-    """
-    settings = Settings()
-    a = _agent(slug="acme-agent", entity_kind="application")
 
+async def _benchmark_scores(a: AgentRow, **pages: str) -> tuple[list[float], dict[str, float]]:
     def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        # Match the agent on two per-benchmark llm-stats pages with
-        # different scores. Other pages return 404 (silently skipped).
-        if "/benchmarks/gpqa" in url:
-            return httpx.Response(
-                200,
-                text="<table><tr><td>acme-agent</td><td>80.0%</td></tr></table>",
-            )
-        if "/benchmarks/humaneval" in url:
-            return httpx.Response(
-                200,
-                text="<table><tr><td>acme-agent</td><td>60.0%</td></tr></table>",
-            )
-        return httpx.Response(404)
+        page = pages.get(str(request.url).rsplit("/", 1)[-1])
+        return httpx.Response(200, text=page) if page else httpx.Response(404)
 
-    ing = BenchmarksIngestor(settings, http=_client(handler))
+    ing = BenchmarksIngestor(Settings(), http=_client(handler))
     try:
         readings = await ing.fetch([a])
     finally:
         await ing.aclose()
-
-    assert len(readings) == 1
-    r = readings[0]
-    assert r.source == SignalSource.BENCHMARK_SCORE
-    # Mean of normalised (max_score=100 → percentages used as-is): 70.0
-    assert r.value == pytest.approx(70.0)
-
-    by_slug = {hit.site.slug: hit.score for hit in ing._per_benchmark}
-    assert by_slug == {"gpqa-diamond": 80.0, "humaneval": 60.0}
+    return [r.value for r in readings], {h.site.slug: h.score for h in ing._per_benchmark}
 
 
-async def test_benchmarks_ignores_version_digits_in_model_name():
-    """Regression test for the prod bug where the legacy first-number
-    extractor returned ``5`` from ``GPT-5`` cells and ``4.5`` from
-    ``Claude Opus 4-5`` cells — making every llm-stats subpage scrape
-    return version digits instead of real scores.
-
-    The fix is cell-based: walk <td> cells right-to-left, pick the
-    rightmost cell that parses to a score-shaped value. The name
-    cell (which contains the version) is rejected because its text
-    has no standalone score-shaped number — the version digits are
-    welded to word characters via hyphens.
-    """
-    # Real-shape FM agent — search_tokens() will derive "gpt-5" etc.
-    a = _agent(
-        slug="openai-gpt-5",
+def _gpt(slug: str, name: str) -> AgentRow:
+    return _agent(
+        slug=f"openai-{slug}",
+        name=f"OpenAI: {name}",
         entity_kind="foundation_model",
         github_repo=None,
-        facts={
-            "openrouter_id": "openai/gpt-5",
-            "display_name": "GPT-5",
-        },
+        facts={"openrouter_id": f"openai/{slug}"},
     )
 
-    settings = Settings()
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        # llm-stats-shaped row: model in first cell, $price cells, score last.
-        # Pre-fix: regex grabbed "5" from "gpt-5". Post-fix: walks cells,
-        # rightmost is "78.4%" → returns 78.4.
-        if "/benchmarks/gpqa" in url:
-            return httpx.Response(
-                200,
-                text=(
-                    "<table><tr>"
-                    "<td>OpenAI: GPT-5</td>"
-                    "<td>$2.00</td><td>$10.00</td>"
-                    "<td>78.4%</td>"
-                    "</tr></table>"
-                ),
-            )
-        return httpx.Response(404)
-
-    ing = BenchmarksIngestor(settings, http=_client(handler))
-    try:
-        readings = await ing.fetch([a])
-    finally:
-        await ing.aclose()
-
-    assert len(readings) == 1
-    assert readings[0].value == pytest.approx(78.4)
-    by_slug = {hit.site.slug: hit.score for hit in ing._per_benchmark}
-    assert by_slug == {"gpqa-diamond": 78.4}
-
-
-async def test_benchmarks_picks_largest_score_over_parameter_count():
-    """Regression for the largest-in-range fix. Within a score-only
-    cell with multiple numbers (e.g. ``"1024 · 92.3"``), the extractor
-    must pick the largest score-shaped value in [1, 100].
-
-    The cell content is intentionally numeric-dominant (no model name)
-    so the strict cell extractor accepts it — the name lives in its
-    own cell, which is the correct real-world shape.
-    """
-    a = _agent(
-        slug="openai-gpt-5",
-        entity_kind="foundation_model",
-        github_repo=None,
-        facts={"openrouter_id": "openai/gpt-5", "display_name": "GPT-5"},
+async def test_benchmarks_stores_each_score_and_their_mean():
+    values, by_site = await _benchmark_scores(
+        _gpt("gpt-5", "GPT-5"),
+        gpqa=_llm_stats(("GPT-5", "0.800", "—")),
+        humaneval=_llm_stats(("GPT-5", "60.0%", "—")),
     )
-    settings = Settings()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        if "/benchmarks/humaneval" in url:
-            # Multi-cell row matching real llm-stats structure. The
-            # score cell has two numbers (sample size + score) — the
-            # extractor picks the largest in-range.
-            return httpx.Response(
-                200,
-                text=(
-                    "<table><tr>"
-                    "<td>1</td>"
-                    "<td>OpenAI GPT-5</td>"
-                    "<td>1024 92.3</td>"
-                    "</tr></table>"
-                ),
-            )
-        return httpx.Response(404)
-
-    ing = BenchmarksIngestor(settings, http=_client(handler))
-    try:
-        readings = await ing.fetch([a])
-    finally:
-        await ing.aclose()
-
-    assert len(readings) == 1
-    # Score cell "1024 92.3" — strict extractor: 1024 filtered out,
-    # 92.3 in [1, 100] → returns 92.3.
-    assert readings[0].value == pytest.approx(92.3)
+    assert by_site == {"gpqa-diamond": 80.0, "humaneval": 60.0}
+    assert values == [pytest.approx(70.0)]
 
 
-async def test_benchmarks_rejects_version_digits_in_name_cell():
-    """Regression for the prod name-cell leak. The right-to-left cell
-    walk used to fall through empty score cells into the name cell and
-    extract the model's version digit as a score. Every Claude Opus 4.5
-    row on llm-stats wrote ``score=4.50`` because cells were:
-
-        [1] [name="Claude Opus 4.5 Anthropic"] [score=""] [—] [—]
-
-    Walking right-to-left, the empty/— cells matched nothing, the
-    walk fell through to the name cell, and "4.5" inside the model
-    name was extracted as the score. Fix: ``strict=True`` rejects
-    cells with >2 alphabetic characters.
-    """
-    a = _agent(
-        slug="anthropic-claude-opus-4-5",
-        entity_kind="foundation_model",
-        github_repo=None,
-        facts={
-            "openrouter_id": "anthropic/claude-opus-4-5",
-            "display_name": "Claude Opus 4.5",
-        },
+async def test_benchmarks_reads_the_score_and_not_the_price():
+    """The row as published on 1 January 2027. We had stored 40."""
+    _, by_site = await _benchmark_scores(
+        _gpt("gpt-6.3-astra", "GPT-6.3 Astra"),
+        gpqa=_llm_stats(("GPT-6.3 Astra", "0.966", "$ 8.00 / $ 40.00")),
     )
-    settings = Settings()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        url = str(request.url)
-        if "/benchmarks/humaneval" in url:
-            # Empty score cell — model has no real benchmark result.
-            # Should yield NO reading, not the version digit "4.5".
-            return httpx.Response(
-                200,
-                text=(
-                    "<table><tr>"
-                    "<td>1</td>"
-                    "<td>Claude Opus 4.5 Anthropic</td>"
-                    "<td></td><td>—</td><td>—</td>"
-                    "</tr></table>"
-                ),
-            )
-        return httpx.Response(404)
-
-    ing = BenchmarksIngestor(settings, http=_client(handler))
-    try:
-        readings = await ing.fetch([a])
-    finally:
-        await ing.aclose()
-
-    # Pre-fix: returned SignalReading(value=4.5) from the name cell.
-    # Post-fix: empty score cell + rejected name cell = no reading.
-    assert readings == []
+    assert by_site == {"gpqa-diamond": 96.6}
 
 
-async def test_benchmarks_handles_llmstats_fractional_scores():
-    """Regression for the second prod follow-on bug: llm-stats publishes
-    scores as 0-1 fractions, not 0-100 percentages. The prod row for
-    GPT-5 on HumanEval looked exactly like this:
-
-        cells = ["4", "GPT-5 OpenAI", "0.934", "—", "—", "—", ""]
-
-    Pre-fix extractor rejected 0.934 (below the [1, 100] floor) and
-    fell through to the rank cell "4", returning 4.0. Fix accepts
-    decimals in [0, 100] and auto-scales fractions (anything <= 1.5)
-    by 100.
-    """
-    a = _agent(
-        slug="openai-gpt-5",
-        entity_kind="foundation_model",
-        github_repo=None,
-        facts={"openrouter_id": "openai/gpt-5", "display_name": "GPT-5"},
-    )
-    settings = Settings()
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if "/benchmarks/humaneval" in str(request.url):
-            return httpx.Response(
-                200,
-                text=(
-                    "<table><tr>"
-                    "<td>4</td>"
-                    "<td>GPT-5 OpenAI</td>"
-                    "<td>0.934</td>"
-                    "<td>—</td><td>—</td><td>—</td><td></td>"
-                    "</tr></table>"
-                ),
-            )
-        return httpx.Response(404)
-
-    ing = BenchmarksIngestor(settings, http=_client(handler))
-    try:
-        readings = await ing.fetch([a])
-    finally:
-        await ing.aclose()
-
-    assert len(readings) == 1
-    # Pre-fix: returned 4.0 (the rank). Post-fix: 0.934 * 100 = 93.4.
-    assert readings[0].value == pytest.approx(93.4)
+async def test_benchmarks_does_not_borrow_a_sibling_models_score():
+    page = _llm_stats(("GPT-5.2 Pro", "0.990", "—"), ("GPT-5.2", "0.924", "—"))
+    _, by_site = await _benchmark_scores(_gpt("gpt-5.2", "GPT-5.2"), gpqa=page)
+    assert by_site == {"gpqa-diamond": 92.4}
+    _, by_site = await _benchmark_scores(_gpt("gpt-5", "GPT-5"), gpqa=page)
+    assert by_site == {}
 
 
-async def test_benchmarks_skips_agent_with_no_hits():
-    """An agent that doesn't appear on any leaderboard page emits
-    no signal reading and no per-benchmark hits — the ingestor must
-    under-emit rather than fabricate."""
-    settings = Settings()
-    # No github_repo on purpose — the default fixture's "example/agent"
-    # tail-segment ("agent") would token-match "other-agent" below and
-    # mask the empty-result case we're testing for.
-    a = _agent(
-        slug="nobody-knows-me",
-        github_repo=None,
-        entity_kind="application",
-    )
+@pytest.mark.parametrize("score", ["—", "", "0", "125", "4 of 5"])
+async def test_benchmarks_skips_a_score_it_cannot_read(score):
+    page = _llm_stats(("GPT-5", score, "$ 1.25 / $ 10.00"))
+    assert await _benchmark_scores(_gpt("gpt-5", "GPT-5"), gpqa=page) == ([], {})
 
-    def handler(request: httpx.Request) -> httpx.Response:
-        # Page returns 200 but doesn't contain our agent's tokens.
-        return httpx.Response(
-            200, text="<table><tr><td>other-agent</td><td>99.0%</td></tr></table>"
-        )
 
-    ing = BenchmarksIngestor(settings, http=_client(handler))
-    try:
-        readings = await ing.fetch([a])
-    finally:
-        await ing.aclose()
-
-    assert readings == []
-    assert ing._per_benchmark == []
+async def test_benchmarks_skips_a_table_without_a_score_column():
+    page = _llm_stats(("GPT-5", "0.9", "$ 1.25"), headings="# Model Rating Size Cost")
+    assert await _benchmark_scores(_gpt("gpt-5", "GPT-5"), gpqa=page) == ([], {})
 
 
 # --------------------------------------------------------- fm_leaderboards

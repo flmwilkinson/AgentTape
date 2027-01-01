@@ -11,7 +11,7 @@ import { MobileRankList, type MobileRankItem } from "@/components/mobile-rank-li
 import { MoverChip } from "@/components/mover-chip";
 import { RankArrow } from "@/components/rank-arrow";
 import { ScoringChangeNote } from "@/components/scoring-change-note";
-import { crossesScoringChange } from "@/lib/scoring-change";
+import { scoringChangesIn } from "@/lib/scoring-change";
 import { WatchToggle } from "@/components/watch-toggle";
 
 // Cached; see app/agents/[slug]. Cached HTML keeps serving when the backend is slow or
@@ -82,7 +82,7 @@ export default async function IndexDetailPage({
   const first = history[0]?.composite_value ?? null;
   // A 30-day move that spans a scoring change is the formula, not the market.
   const delta =
-    composite != null && first != null && !crossesScoringChange("30d")
+    composite != null && first != null && scoringChangesIn("30d").length === 0
       ? composite - first
       : null;
 

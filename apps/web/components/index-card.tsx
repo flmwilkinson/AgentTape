@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import { crossesScoringChange } from "@/lib/scoring-change";
+import { scoringChangesIn } from "@/lib/scoring-change";
 import { formatScore } from "@/lib/format";
 import type { IndexSummary } from "@/lib/api-client";
 import { INDEX_SUMMARIES } from "@/lib/index-summaries";
@@ -23,7 +23,7 @@ export function IndexCard({ index, history, topThree, className }: IndexCardProp
   const composite = index.composite_value;
   // History is 30 days. While that reaches back past a scoring change the
   // difference is the formula, not the market, so don't show it as a gain.
-  const rescored = crossesScoringChange("30d");
+  const rescored = scoringChangesIn("30d").length > 0;
   const delta =
     !rescored && history && history.length >= 2
       ? composite !== null && history[0] !== 0

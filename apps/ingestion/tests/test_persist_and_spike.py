@@ -281,7 +281,10 @@ async def test_window_runs_the_booked_benchmark_source(
     await session.commit()
 
     async def page(_http, _url):
-        return "<table><tr><td>Zyphrotron</td><td>61.5</td></tr></table>"
+        return (
+            "<table><tr><th>Model</th><th>Score</th></tr>"
+            "<tr><td>Zyphrotron</td><td>61.5</td></tr></table>"
+        )
 
     monkeypatch.setattr(benchmarks, "_fetch_html", page)
     monkeypatch.setenv("REDIS_URL", redis_url)

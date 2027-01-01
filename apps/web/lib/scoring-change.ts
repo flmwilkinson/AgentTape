@@ -1,16 +1,19 @@
-// The last time the scoring formula itself changed. Scores before and
-// after are on different scales, so a move measured across this moment
-// is mostly the formula and not the agent: every index jumped 6 to 12
-// points in one hour. Views that compare against a point before it say
-// so, or leave the comparison out. Update this when a scoring change
-// ships (docs/scoring-v2-comparison.md, docs/fm-scoring-2026-12.md).
-export const SCORING_CHANGED_AT = "2026-12-20T21:00:00Z";
-export const SCORING_CHANGED_LABEL = "20 December 2026";
+// When the scoring formula itself changed. Scores before and after are
+// on different scales, so a move measured across one of these moments is
+// partly the formula and not the agent: in December 2026 every index
+// jumped 6 to 12 points in one hour. Views that compare against a point
+// before one say so, or leave the comparison out. Add a line here, and to
+// "When the formula changed" on the methodology page, with each change.
+const SCORING_CHANGES = [
+  { at: "2026-12-20T21:00:00Z", label: "20 December 2026" },
+  { at: "2027-01-01T17:00:00Z", label: "1 January 2027" },
+];
 
 const WINDOW_DAYS: Record<string, number> = { "1h": 1 / 24, "1d": 1, "7d": 7, "30d": 30, "90d": 90 };
 
-export function crossesScoringChange(window: string): boolean {
-  const days = WINDOW_DAYS[window];
-  if (days === undefined) return true; // "all"
-  return Date.now() - days * 86_400_000 < new Date(SCORING_CHANGED_AT).getTime();
+/** Labels of the changes inside `window`, oldest first. */
+export function scoringChangesIn(window: string): string[] {
+  const days = WINDOW_DAYS[window] ?? Infinity; // "all"
+  const from = Date.now() - days * 86_400_000;
+  return SCORING_CHANGES.filter((c) => new Date(c.at).getTime() > from).map((c) => c.label);
 }

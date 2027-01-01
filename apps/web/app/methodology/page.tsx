@@ -1,37 +1,15 @@
-import { execSync } from "node:child_process";
-import path from "node:path";
 import Link from "next/link";
 
 export const metadata = {
   title: "Methodology",
   alternates: { canonical: "/methodology" },
   description:
-    "How AgentTape finds, scores and ranks AI agents and models: what goes into the score, the exact formulas, and what the score can't tell you.",
+    "How AgentTape scores AI agents and models: what is measured, the formulas, what the score leaves out, and when the formula changed.",
 };
-
-// Resolve the methodology page's last commit timestamp at build time.
-// `git log -1 --format=%cI` gives an ISO-8601 string. We try git
-// because file mtime on Vercel is the build time, not the meaningful
-// "when was this rule last changed" answer.
-function lastRevisedISO(): string | null {
-  try {
-    const here = path.dirname(__filename);
-    const stdout = execSync('git log -1 --format=%cI -- "page.tsx"', {
-      cwd: here,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    return stdout || null;
-  } catch {
-    return null;
-  }
-}
-
-const LAST_REVISED = lastRevisedISO();
 
 // Everything on this page describes apps/scoring/src/scoring/compute.py
 // and config.py. Change them together. Say what the scorer does now;
-// what it used to do belongs in the changelog.
+// past versions belong in "When the formula changed".
 const PILLARS: {
   name: string;
   question: string;
@@ -97,6 +75,7 @@ const CONTENTS: [string, string][] = [
   ["discovery", "How things get listed"],
   ["manipulation", "Fake stars and other gaming"],
   ["indexes", "Indexes"],
+  ["changes", "When the formula changed"],
   ["check", "Check our work"],
 ];
 
@@ -107,10 +86,9 @@ export default function MethodologyPage() {
         How the score works
       </h1>
       <p className="editorial mt-5 text-lg leading-relaxed text-muted-foreground md:text-xl">
-        Every AI agent and model on AgentTape gets an AgentScore from 0 to
-        100. It is a weighted average of public measurements, worked out by
-        code anyone can read. No person picks or adjusts a score, and nobody
-        can pay for one.
+        Every AI agent and model gets an AgentScore from 0 to 100. It is a
+        weighted average of public measurements, calculated by open-source
+        code. Nobody adjusts scores by hand, and they can&apos;t be bought.
       </p>
 
       <nav aria-label="Contents" className="mt-8 border-y border-border py-4">
@@ -166,16 +144,13 @@ export default function MethodologyPage() {
           Most agents have no benchmark results, and new models have no track
           record. A pillar with no data shows as <strong>Unrated</strong> and
           counts at three quarters of the typical (median) score for that
-          pillar. Counting it as zero would punish anything new; counting it as
-          average would reward having no data.
+          pillar.
         </p>
         <p>
-          Closed-source agents are the exception. They have no repository, so
-          there are no stars, contributors or issue times to read, and that
-          says nothing about how good they are. For them, a pillar we
-          can&apos;t measure counts as the full median. If the only signs of
-          use we can see are weak ones, the rest of Adoption is filled in at the
-          median too.
+          Closed-source agents have no public repository, so there are no
+          stars, contributors or issue times to read. For them, a pillar we
+          can&apos;t measure counts as the full median. If we can only see minor
+          signs of use, the rest of Adoption is filled in at the median too.
         </p>
         <p>
           OpenRouter publishes traffic only for its busiest models and apps, and
@@ -194,12 +169,11 @@ export default function MethodologyPage() {
         </p>
         <H3>Model quality</H3>
         <p>
-          For each benchmark, we take the share of other models it beats. Quality is the
-          average of those percentiles. Beating strong models on a hard test
-          counts for more than a high mark on a test everyone passes. A model
-          needs three benchmarks for a full rating; each one short of three
-          counts as an average result, so one lucky score can&apos;t top the
-          board.
+          For each benchmark, we take the share of other models it beats.
+          Quality is the average of those percentiles. A model needs three
+          benchmarks for a full rating, and each one missing counts as the
+          50th percentile. The Artificial Analysis Intelligence Index is enough
+          for a full rating by itself, because it combines many tests.
         </p>
         <H3>Value for money</H3>
         <Formula>{`value = clamp(100 + 50 × log₁₀(P* / P), 0, 100)
@@ -290,8 +264,8 @@ P* = the cheapest price among models of equal or better Quality (within 2 points
           </li>
         </ul>
         <p>
-          The agent&apos;s page shows the flag and the reason. A flag is a
-          warning, not a verdict, and expires 14 days after it last triggered.
+          The agent&apos;s page shows the flag and the reason. Flags expire 14
+          days after they last triggered.
         </p>
 
         <H2 id="indexes">Indexes</H2>
@@ -308,34 +282,55 @@ P* = the cheapest price among models of equal or better Quality (within 2 points
           .
         </p>
 
+        <H2 id="changes">When the formula changed</H2>
+        <p>
+          A change moves every score at once, so don&apos;t compare scores from
+          before and after one.
+        </p>
+        <H3>1 January 2027</H3>
+        <ul className="list-disc space-y-2 pl-6">
+          <li>
+            New models were marked down because few benchmarks had covered them
+            yet. The Artificial Analysis index is now enough for a full Quality
+            rating.
+          </li>
+          <li>
+            We fixed an error that had stored some models&apos; prices as their
+            scores on six benchmarks, including GPQA and AIME.
+          </li>
+          <li>
+            OpenRouter traffic now counts for agents as well as models, and
+            closed-source agents are scored as described above.
+          </li>
+        </ul>
+        <H3>20 December 2026</H3>
+        <ul className="list-disc space-y-2 pl-6">
+          <li>
+            For models, Quality went from 35% to 45% and Efficiency from 20% to
+            10%.
+          </li>
+          <li>
+            Efficiency now compares a model with the cheapest equally good one,
+            not with a fixed price.
+          </li>
+          <li>Model Community scores now use LMArena votes and open-model builds.</li>
+          <li>
+            Missing data counts at three quarters of the median. It used to
+            count as zero.
+          </li>
+          <li>The six indexes rose 6 to 12 points as a result.</li>
+        </ul>
+
         <H2 id="check">Check our work</H2>
         <p>
           Every agent and model page has a CSV of the raw measurements. The{" "}
           <Ext href="https://github.com/flmwilkinson/AgentTape/blob/main/apps/scoring/src/scoring/compute.py">
             scoring code
           </Ext>{" "}
-          is open, including every anchor and weight, and the{" "}
-          <Link href="/methodology/changelog" className="text-primary hover:underline">
-            changelog
-          </Link>{" "}
-          lists each change to it. If something looks wrong,{" "}
+          is open, including every anchor and weight. If something looks wrong,{" "}
           <Ext href="https://github.com/flmwilkinson/AgentTape/issues">tell us</Ext>.
         </p>
       </section>
-
-      {LAST_REVISED && (
-        <p className="mt-12 border-t border-border pt-6 text-xs text-muted-foreground">
-          Last revised{" "}
-          <time dateTime={LAST_REVISED}>
-            {new Date(LAST_REVISED).toLocaleDateString("en-GB", {
-              day: "numeric",
-              month: "long",
-              year: "numeric",
-            })}
-          </time>
-          .
-        </p>
-      )}
     </article>
   );
 }

@@ -1,9 +1,8 @@
 """Benchmark leaderboards.
 
 Each entry in ``SITES`` is treated as one benchmark in its own right.
-Per slow-tier tick, we fetch each page, scan it for agent-identifying
-tokens, pluck the first number on the matching row, and emit two
-things per agent:
+Per slow-tier tick, we fetch each page, read the "Score" column of the
+row named after the agent, and emit two things per agent:
 
 1. A row in ``benchmark_results`` keyed by
    ``(agent_id, benchmark_id, captured_at)``. This is what the scoring
@@ -62,7 +61,7 @@ from typing import Any, ClassVar, cast
 from uuid import UUID
 
 import httpx
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -71,7 +70,6 @@ from ingestion.sources.base import AgentRow, Ingestor, SignalReading
 from ingestion.sources.name_tokens import (
     search_phrase,
     search_tokens,
-    word_boundary_regex,
 )
 
 log = logging.getLogger(__name__)
@@ -161,19 +159,6 @@ SITES: list[BenchmarkSite] = [
         category="vision",
     ),
 ]
-
-
-NUMBER = re.compile(r"\b(\d+(?:\.\d+)?)\s*(?:%|points?)?\b")
-
-# Score-shaped numbers in cell text, in priority order:
-#   1. ``78.4%`` — number immediately followed by % (highest signal)
-#   2. ``78.4`` — bare decimal in [1, 100], not adjacent to word chars
-#      (skips version numbers like ``4.5`` inside ``Claude-Opus-4-5``
-#      because hyphen counts as word-adjacent in our split — see
-#      _extract_cell_score below for the row-cell walk)
-_PCT = re.compile(r"(\d+(?:\.\d+)?)\s*%")
-_DECIMAL = re.compile(r"(?<![\w.\-])(\d+\.\d+)(?![\w.\-])")
-_INTEGER = re.compile(r"(?<![\w.\-])(\d+)(?![\w.\-])")
 
 
 @dataclass(frozen=True)
@@ -319,208 +304,60 @@ async def _fetch_html(http: httpx.AsyncClient, url: str) -> str | None:
     return r.text
 
 
-def _score_for_agent_on_page(a: AgentRow, html: str) -> float | None:
-    """Scan one page for rows mentioning this agent, return the
-    most likely score from the rightmost score-shaped cell.
-
-    Word-boundary matching is critical for FMs — naive substring
-    containment makes ``gpt-5`` match every ``gpt-5-mini`` /
-    ``gpt-5-pro`` row, so a model picks up its sibling's score. The
-    shared ``word_boundary_regex`` helper enforces "matches the whole
-    token, surrounded by non-alphanumerics" so ``gpt-5`` and
-    ``gpt-5-mini`` no longer collide.
-
-    Cell-based extraction (was: first-number-in-row-text):
-        Previous behaviour grabbed the *first* number in the row's
-        squashed text, which picked the model's version digits from
-        the name cell — for "Claude Opus 4-5" it returned 4 or 5
-        instead of the real score. Now we walk individual <td>/<th>
-        cells and pick the rightmost cell whose text parses to a
-        score-shaped value (percentage, then decimal in [1, 100],
-        then integer). The name cell — where the version digits
-        live — is just one of many cells and won't be selected as
-        long as a numeric cell exists to its right.
-
-        Bare ``<li>`` rows (no cells) fall back to a slightly
-        smarter text extraction than before: prefer % matches over
-        decimals over integers, still ignore numbers welded to word
-        characters (so ``r1`` in ``deepseek-r1`` doesn't get
-        confused for a score).
-    """
-    return _score_for_agent_in_rows(a, _page_rows(html))
+def _normalize(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "", name.lower())
 
 
-def _score_for_agent_in_rows(
-    a: AgentRow, rows: list[tuple[str, float]]
-) -> float | None:
-    """Best score among pre-parsed ``(row_text, row_score)`` rows that
-    mention the agent at a word boundary."""
-    tokens = _identifying_tokens(a)
-    if not tokens:
-        return None
-    pattern = word_boundary_regex(tokens)
-    best: float | None = None
-    for full_text, score in rows:
-        if pattern.search(full_text):
-            best = score if best is None else max(best, score)
-    return best
+def _score_for_agent_in_rows(a: AgentRow, rows: dict[str, float]) -> float | None:
+    """The agent's own row. The whole name has to match: "GPT-5.2" must
+    not pick up "GPT-5.2 Pro"."""
+    for token in _identifying_tokens(a):
+        score = rows.get(_normalize(token))
+        if score is not None:
+            return score
+    return None
 
 
-def _page_rows(html: str) -> list[tuple[str, float]]:
-    """Parse a leaderboard page once into ``(row_text, row_score)``.
+def _page_rows(html: str) -> dict[str, float]:
+    """Parse a leaderboard page once into ``{normalised name: score}``.
 
-    Parsing used to happen inside the per-agent loop — ~1,900 agents ×
-    every site, each a full BeautifulSoup parse. That was ~20 min of
-    synchronous CPU on the event loop, which starved every other
-    slow-tier ingestor until their DB connections dropped (the AA and
-    fm_leaderboards "another operation is in progress" / "connection
-    is closed" failures). Rows without a score-shaped cell are dropped
-    here since they could never contribute.
+    Columns are found by their headings, "Model" and "Score", and a table
+    without both is skipped. This used to take the rightmost number in
+    the row. When llm-stats added a "Cost" column in 2026 that number
+    became the price, so GPT-6.3 Astra's GPQA was stored as 40 ($40 per
+    million output tokens) instead of 96.6.
     """
     soup = BeautifulSoup(html, "html.parser")
-    out: list[tuple[str, float]] = []
-    # Only scan ``<tr>`` rows. ``<li>`` was previously included as a
-    # safety net for sites that render leaderboards as flat lists, but
-    # in practice every benchmark page we ingest uses a real table —
-    # and ``<li>`` matches were polluting the data with model-card
-    # sidebar elements like ``<li>Claude Opus 4.5</li>`` (the
-    # navigation/related-models widget on llm-stats subpages). With
-    # no cells inside that li, the extractor fell through to lenient
-    # mode and grabbed "4.5" from the version digit in the model
-    # name. Verified in prod: Opus 4.5 had 6 llm-stats rows all at
-    # score=4.50 traced to this single ``<li>`` per page.
-    for row in soup.find_all("tr"):
-        score = _extract_row_score(row)
-        if score is None:
+    out: dict[str, float] = {}
+    for table in soup.find_all("table"):
+        rows = [r.find_all(["td", "th"]) for r in table.find_all("tr")]
+        headings = [c.get_text(" ", strip=True).lower() for c in rows[0]] if rows else []
+        if "model" not in headings or "score" not in headings:
             continue
-        out.append((row.get_text(" ", strip=True), score))
+        name_col, score_col = headings.index("model"), headings.index("score")
+        for cells in rows[1:]:
+            if len(cells) != len(headings):
+                continue
+            # The cell holds the model's name as a link, then its maker.
+            name = cells[name_col].find("a") or cells[name_col]
+            score = _parse_score(cells[score_col].get_text(" ", strip=True))
+            key = _normalize(name.get_text(" ", strip=True))
+            if key and score is not None:
+                out.setdefault(key, score)
+    if not out:
+        log.warning("benchmark page has no readable Model/Score table")
     return out
 
 
-def _extract_row_score(row: Tag) -> float | None:
-    """Pull a score-shaped number out of a leaderboard ``<tr>`` row.
-
-    Walks cells right-to-left and returns the first cell that parses
-    to a score under ``strict=True`` — rejects name cells like
-    ``"Claude Opus 4.5 Anthropic"`` whose ``4.5`` would otherwise
-    leak through as a bogus score.
-
-    Rows without ``<td>``/``<th>`` cells return None. The lenient
-    fallback path used to exist for ``<li>`` rows but was removed
-    after prod data showed it leaked version digits from model-card
-    navigation elements (``<li>Claude Opus 4.5</li>``).
-    """
-    cells = row.find_all(["td", "th"])
-    if not cells:
+def _parse_score(cell: str) -> float | None:
+    """A score cell as 0-100. llm-stats writes 93.4% as "0.934"."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(%?)", cell)
+    if m is None:
         return None
-    # Rightmost cells first — leaderboards conventionally put the
-    # headline score in the last data column. ``strict`` rejects
-    # cells with more than a couple of letters so the walk skips
-    # name cells like "Claude Opus 4.5 Anthropic" and continues
-    # looking for a numeric-dominant cell.
-    for cell in reversed(cells):
-        text_ = cell.get_text(" ", strip=True)
-        v = _extract_cell_score(text_, strict=True)
-        if v is not None:
-            return v
-    return None
-
-
-def _extract_cell_score(text_: str, strict: bool = False) -> float | None:
-    """Pick the most likely score-shaped number from a cell's text.
-
-    Priority order (each step takes the LARGEST value in range — score
-    numbers reliably beat version digits / parameter counts because
-    benchmark scores cluster high while version digits cluster low):
-
-      1. ``78.4%`` — percentage suffix is the highest-confidence signal
-      2. ``78.4`` or ``0.934`` — bare decimal in [0, 100], not adjacent
-         to word chars. Decimals <= 1.5 are treated as 0-1 fractions
-         and multiplied by 100 (llm-stats uses ``0.934 = 93.4%``
-         throughout). Decimals > 1.5 are treated as percentages.
-      3. ``78`` — bare integer in [1, 100] not adjacent to word chars
-
-    ``strict`` mode (default False): when True, reject cells whose
-    text contains more than 2 alphabetic characters. This blocks the
-    name-cell leak where the right-to-left walk falls through empty
-    score cells into the model-name cell and extracts version digits
-    as a score. Verified in prod: pre-fix slow-tier wrote ``score=4.50``
-    for Claude Opus 4.5 on every llm-stats benchmark because cell [2]
-    (the score column) was empty/— and the walk fell through to
-    cell [1] = "Claude Opus 4.5 Anthropic" → matched "4.5".
-
-    Three prior bugs all fixed in this extractor:
-
-    * Returning the LARGEST (not first) — rows like
-      "OpenAI GPT-5 5.1B 92%" returned 5.1 (parameter count) before
-      reaching 92 (score).
-    * Accepting [0, 100] not [1, 100] + fraction-aware — rows like
-      "4 GPT-5 OpenAI 0.934" returned 4 (rank) because 0.934 was
-      below the lower bound. llm-stats publishes ALL scores as
-      [0, 1] fractions.
-    * ``strict`` name-cell rejection — empty score cells caused
-      right-to-left walk to fall through to name cells and extract
-      version digits ("4.5" from "Claude Opus 4.5").
-
-    None when nothing matches — we under-emit rather than fabricate.
-    """
-    if strict:
-        # Score cells are numeric-dominant. Model-name cells like
-        # "Claude Opus 4.5 Anthropic" or "GPT-5 OpenAI" have many
-        # letters and their digits are version numbers, not scores.
-        # >2 letters is the threshold — allows short tags like "Acc"
-        # or unit hints in numeric cells, blocks any real name.
-        letters = sum(1 for c in text_ if c.isalpha())
-        if letters > 2:
-            return None
-
-    # 1. Percentage with explicit %
-    pct_values = [
-        float(m.group(1))
-        for m in _PCT.finditer(text_)
-        if _safe_in_range(m.group(1), 0.0, 100.0)
-    ]
-    if pct_values:
-        return max(pct_values)
-
-    # 2. Bare decimals in [0, 100], fractions auto-scaled.
-    #    Magnitude-based disambiguation (<=1.5 = fraction, >1.5 =
-    #    percentage) works because real benchmark scores cluster at
-    #    30-95% on the percentage scale; nothing legitimately lives
-    #    in (1.5, 30) on either scale, so the threshold is safe.
-    decimals: list[float] = []
-    for m in _DECIMAL.finditer(text_):
-        try:
-            v = float(m.group(1))
-        except ValueError:
-            continue
-        if not (0.0 <= v <= 100.0):
-            continue
-        decimals.append(v * 100.0 if v <= 1.5 else v)
-    if decimals:
-        return max(decimals)
-
-    # 3. Bare integers in [1, 100]. Integers don't get the fraction
-    #    treatment — a bare "1" is almost certainly a rank or a count,
-    #    not a 100% score. Real perfect scores would render as 1.0
-    #    (decimal) on a fractional scale.
-    integers = [
-        float(m.group(1))
-        for m in _INTEGER.finditer(text_)
-        if _safe_in_range(m.group(1), 1.0, 100.0)
-    ]
-    if integers:
-        return max(integers)
-
-    return None
-
-
-def _safe_in_range(s: str, lo: float, hi: float) -> bool:
-    try:
-        v = float(s)
-    except ValueError:
-        return False
-    return lo <= v <= hi
+    value = float(m.group(1))
+    if not m.group(2) and value <= 1.0:
+        value *= 100.0
+    return round(value, 6) if 0.0 < value <= 100.0 else None
 
 
 def _identifying_tokens(a: AgentRow) -> list[str]:
