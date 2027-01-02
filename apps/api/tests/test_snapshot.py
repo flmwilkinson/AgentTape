@@ -220,6 +220,8 @@ SAME = [
     "/movers?window=1d",
     "/movers?window=7d&capability=coding",
     "/movers?window=30d&limit=3",
+    "/movers?window=30d&direction=up",
+    "/movers?window=30d&direction=down&limit=3",
     "/movers?window=30d&entity_kind=foundation_model",
     "/search?q=tool",
     "/search?q=agent-0&limit=3",

@@ -857,11 +857,12 @@ async def movers(
     capability: str | None = None,
     deployment: str | None = None,
     entity_kind: str | None = None,
+    direction: str | None = None,
 ) -> list[dict[str, Any]]:
     delta = WINDOWS.get(window, timedelta(days=1))
     since = datetime.now(UTC) - delta
 
-    # Optional tag/kind filters — joined into the deltas projection so they
+    # Optional filters — joined into the deltas projection so they
     # apply BEFORE the limit, otherwise we'd silently truncate to <N matches.
     extra_joins = ""
     extra_where = ""
@@ -883,6 +884,11 @@ async def movers(
     if entity_kind:
         extra_where += " AND a.entity_kind = :entity_kind"
         params["entity_kind"] = entity_kind
+    if direction:
+        extra_where += (
+            " AND l.now_score - COALESCE(past.then_score, fallback.then_score)"
+            + (" > 0" if direction == "up" else " < 0")
+        )
 
     # Comparison strategy:
     #   then_score = most-recent score on or before (now - window).
