@@ -25,7 +25,7 @@ from ingestion.sources.base import AgentRow
 log = logging.getLogger(__name__)
 
 URL = "https://api.github.com/graphql"
-PARALLEL = 3
+PARALLEL = 2
 ATTEMPTS = 3
 MAX_PAUSES = 3
 MAX_WAIT_S = 60.0

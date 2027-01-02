@@ -15,7 +15,7 @@ from ingestion.enums import SignalSource
 from ingestion.sources.arxiv import ArxivIngestor
 from ingestion.sources.base import AgentRow
 from ingestion.sources.benchmarks import BenchmarksIngestor
-from ingestion.sources.github import GithubStarsIngestor
+from ingestion.sources.github import GithubProjectsIngestor
 from ingestion.sources.hackernews import HNMentions7dIngestor
 from ingestion.sources.huggingface import (
     HFDownloads30dIngestor,
@@ -62,45 +62,16 @@ async def test_github_stars_uses_rest_without_token():
             return httpx.Response(200, json={"stargazers_count": 1234, "forks_count": 56})
         return httpx.Response(404)
 
-    ing = GithubStarsIngestor(settings, http=_client(handler))
+    ing = GithubProjectsIngestor(settings, http=_client(handler))
     try:
         readings = await ing.fetch([_agent()])
     finally:
         await ing.aclose()
 
-    assert len(readings) == 1
-    r = readings[0]
-    assert r.source == SignalSource.GITHUB_STARS
-    assert r.value == 1234.0
-
-
-async def test_github_stars_uses_graphql_with_token():
-    settings = Settings(github_token="x")
-    captured: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "api.github.com" and request.url.path == "/graphql":
-            import json
-            captured["body"] = json.loads(request.content.decode())
-            return httpx.Response(
-                200,
-                json={
-                    "data": {
-                        "repo0": {"stargazerCount": 42},
-                    }
-                },
-            )
-        return httpx.Response(404)
-
-    ing = GithubStarsIngestor(settings, http=_client(handler))
-    try:
-        readings = await ing.fetch([_agent()])
-    finally:
-        await ing.aclose()
-
-    assert "query" in captured["body"]
-    assert "stargazerCount" in captured["body"]["query"]
-    assert readings[0].value == 42.0
+    assert [(r.source, r.value) for r in readings] == [
+        (SignalSource.GITHUB_STARS, 1234),
+        (SignalSource.GITHUB_FORKS, 56),
+    ]
 
 
 async def test_github_stars_skips_agents_without_repo():
@@ -110,7 +81,7 @@ async def test_github_stars_skips_agents_without_repo():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500)  # Should never be hit.
 
-    ing = GithubStarsIngestor(settings, http=_client(handler))
+    ing = GithubProjectsIngestor(settings, http=_client(handler))
     try:
         readings = await ing.fetch([a])
     finally:

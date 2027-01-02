@@ -14,14 +14,12 @@ from ingestion.sources.fm_leaderboards import FMLeaderboardsIngestor
 from ingestion.sources.github import (
     GithubCommits7dIngestor,
     GithubContributorsIngestor,
-    GithubForksIngestor,
-    GithubStarsIngestor,
+    GithubProjectsIngestor,
 )
 from ingestion.sources.github_issue_velocity import (
     GithubIssueCloseRate30dIngestor,
 )
 from ingestion.sources.github_mentions import GithubMentions7dIngestor
-from ingestion.sources.github_releases import GithubReleases90dIngestor
 from ingestion.sources.github_repos_using_model import (
     GithubReposUsingModelIngestor,
 )
@@ -65,12 +63,10 @@ __all__ = [
     "GithubCommits7dIngestor",
     "GithubContributorsIngestor",
     "GithubFirstResponseHours30dIngestor",
-    "GithubForksIngestor",
     "GithubIssueCloseRate30dIngestor",
     "GithubMentions7dIngestor",
-    "GithubReleases90dIngestor",
+    "GithubProjectsIngestor",
     "GithubReposUsingModelIngestor",
-    "GithubStarsIngestor",
     "GoogleTrendsScoreIngestor",
     "HFDownloads30dIngestor",
     "HFLikesIngestor",

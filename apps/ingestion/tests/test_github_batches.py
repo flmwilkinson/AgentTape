@@ -12,16 +12,16 @@ from typing import Any
 import httpx
 import pytest
 from ingestion.config import Settings
+from ingestion.enums import SignalSource
 from ingestion.queue import LATEST, STREAM, enqueue, unread_first
 from ingestion.sources import github_graphql
 from ingestion.sources.base import NO_DATA
 from ingestion.sources.github import (
     GithubCommits7dIngestor,
     GithubContributorsIngestor,
-    GithubStarsIngestor,
+    GithubProjectsIngestor,
 )
 from ingestion.sources.github_issue_velocity import GithubIssueCloseRate30dIngestor
-from ingestion.sources.github_releases import GithubReleases90dIngestor
 from ingestion.sources.github_response_time import GithubFirstResponseHours30dIngestor
 
 from tests.test_sources import _agent, _client
@@ -66,10 +66,13 @@ class GitHub:
         return httpx.Response(200, json={"data": data, **({"errors": errors} if errors else {})})
 
 
-async def _values(cls: type, agents: list, github: Callable) -> dict[str, float]:
+async def _values(
+    cls: type, agents: list, github: Callable, source: SignalSource | None = None
+) -> dict[str, float]:
     readings = await cls(SETTINGS, http=_client(github)).fetch(agents)
     names = {a.id: a.github_repo for a in agents}
-    return {names[r.agent_id]: r.value for r in readings}
+    source = source or cls.source
+    return {names[r.agent_id]: r.value for r in readings if r.source == source}
 
 
 def _agents(*repos: str) -> list:
@@ -99,7 +102,8 @@ async def test_a_repository_that_breaks_the_request_costs_only_itself():
 
 
 async def test_told_to_slow_down_everyone_waits_then_asks_again():
-    github = GitHub(lambda repo, f: {"issueCount": 1, "stargazerCount": 9})
+    project = {"stargazerCount": 9, "forkCount": 1, "releases": {"nodes": []}}
+    github = GitHub(lambda repo, f: {"issueCount": 1, **project})
     times: list[float] = []
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -110,7 +114,7 @@ async def test_told_to_slow_down_everyone_waits_then_asks_again():
 
     repos = [f"a/r{i}" for i in range(250)]
     stars, close = await asyncio.gather(
-        _values(GithubStarsIngestor, _agents(*repos), handler),
+        _values(GithubProjectsIngestor, _agents(*repos), handler),
         _values(GithubIssueCloseRate30dIngestor, _agents(*repos), handler),
     )
     assert set(stars) == set(close) == set(repos)
@@ -130,7 +134,7 @@ async def test_gives_up_when_it_is_only_ever_refused(monkeypatch):
         return httpx.Response(429, json={})
 
     agents = _agents(*(f"a/r{i}" for i in range(4000)))
-    assert await _values(GithubStarsIngestor, agents, handler) == {}
+    assert await _values(GithubProjectsIngestor, agents, handler) == {}
     assert asked < 40
 
 
@@ -151,7 +155,7 @@ async def test_commits_and_repositories_that_have_none():
     assert github.sizes == [4]  # gone is an answer, so nothing is asked twice
 
 
-async def test_releases_reads_on_only_while_everything_is_recent():
+async def test_stars_forks_and_releases_come_from_one_lookup():
     dates = {
         "a/some": [1, 30, 200],
         "a/none": [],
@@ -166,15 +170,21 @@ async def test_releases_reads_on_only_while_everything_is_recent():
         start = int(after[1]) if after else 0
         page = dates[repo][start : start + first]
         end = start + len(page)
-        return {"releases": {
+        return {"stargazerCount": 1200, "forkCount": 34, "releases": {
             "nodes": [{"createdAt": _ago(days=d)} for d in page],
             "pageInfo": {"hasNextPage": end < len(dates[repo]), "endCursor": str(end)},
         }}
 
     github = GitHub(answer)
-    got = await _values(GithubReleases90dIngestor, _agents(*dates, "a/gone"), github)
-    assert got == {"a/some": 2, "a/none": 0, "a/daily": 170, "a/gone": 0}
-    assert github.sizes == [4, 1, 1]
+    agents = _agents(*dates, "a/gone")
+    readings = await GithubProjectsIngestor(SETTINGS, http=_client(github)).fetch(agents)
+    assert github.sizes == [4, 1, 1]  # only a/daily needed more than a glance
+    got = {(r.source.value, a.github_repo): r.value
+           for a in agents for r in readings if r.agent_id == a.id}
+    releases = {repo: v for (source, repo), v in got.items() if source == "github_releases_90d"}
+    assert releases == {"a/some": 2, "a/none": 0, "a/daily": 170, "a/gone": 0}
+    assert got["github_stars", "a/some"] == 1200 and got["github_forks", "a/some"] == 34
+    assert ("github_stars", "a/gone") not in got and len(got) == 10
 
 
 async def test_first_reply_ignores_the_author_and_bots():

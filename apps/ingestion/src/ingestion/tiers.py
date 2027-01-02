@@ -26,12 +26,10 @@ from ingestion.sources import (
     GithubCommits7dIngestor,
     GithubContributorsIngestor,
     GithubFirstResponseHours30dIngestor,
-    GithubForksIngestor,
     GithubIssueCloseRate30dIngestor,
     GithubMentions7dIngestor,
-    GithubReleases90dIngestor,
+    GithubProjectsIngestor,
     GithubReposUsingModelIngestor,
-    GithubStarsIngestor,
     GoogleTrendsScoreIngestor,
     HFDownloads30dIngestor,
     HFLikesIngestor,
@@ -54,14 +52,13 @@ from ingestion.sources import (
 )
 
 FAST: list[type[Ingestor]] = [
-    GithubStarsIngestor,
     HNMentions7dIngestor,
     HFTrendingRankIngestor,
     BlueskyMentions7dIngestor,
 ]
 
 MEDIUM: list[type[Ingestor]] = [
-    GithubForksIngestor,
+    GithubProjectsIngestor,
     HFLikesIngestor,
     HFDownloads30dIngestor,
     RedditPoints7dIngestor,
@@ -79,7 +76,6 @@ MEDIUM: list[type[Ingestor]] = [
     # cadence.
     DockerHubPulls30dIngestor,
     CratesDownloads90dIngestor,
-    GithubReleases90dIngestor,
     DiscordMembersIngestor,
     # Blended $/M price for every OpenRouter model — the Efficiency
     # pillar's cost input. One public request per tick.
