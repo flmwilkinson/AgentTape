@@ -217,4 +217,28 @@
   .tape-pause:hover .tape-track {
     animation-play-state: paused;
   }
+
+  /* Shown by components/nav-progress.tsx while a page is on its way.
+     Waits 120ms first, so quick pages don't flash it. */
+  @keyframes nav-progress {
+    from {
+      transform: scaleX(0);
+    }
+    to {
+      transform: scaleX(0.95);
+    }
+  }
+  .nav-progress {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 60;
+    height: 2px;
+    background-color: hsl(var(--primary));
+    transform: scaleX(0);
+    transform-origin: left;
+    pointer-events: none;
+  }
+  [data-navigating] .nav-progress {
+    animation: nav-progress 8s cubic-bezier(0.05, 0.7, 0.1, 1) 120ms both;
+  }
 }

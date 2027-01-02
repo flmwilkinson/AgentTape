@@ -2,8 +2,7 @@
 
 // Minimal WS hook.
 //
-// Connects to a single channel, surfaces the snapshot frame separately
-// from the event stream, and reconnects with a small backoff. The
+// Connects to a single channel and reconnects with a growing delay. The
 // realtime service sends one of four frame types
 // (snapshot/event/heartbeat/warning) — we route them all through onFrame
 // and let the consumer decide what to do.
@@ -28,9 +27,7 @@ export interface UseWsOptions {
 }
 
 export function useWebSocket({ path, onFrame, enabled = true }: UseWsOptions) {
-  const [snapshot, setSnapshot] = useState<WsFrame | null>(null);
   const [connected, setConnected] = useState(false);
-  const [warning, setWarning] = useState<string | null>(null);
   const onFrameRef = useRef(onFrame);
   onFrameRef.current = onFrame;
 
@@ -43,16 +40,19 @@ export function useWebSocket({ path, onFrame, enabled = true }: UseWsOptions) {
 
     function connect() {
       if (stopped) return;
+      // Connected means a frame has arrived. The server accepts a
+      // socket before it can refuse it, so "open" alone proves nothing:
+      // counting it as success restarted the backoff on every refusal,
+      // and the page retried (and redrew) about once a second for good.
+      let live = false;
       socket = new WebSocket(`${WS_BASE}${path}`);
-      socket.onopen = () => {
-        attempts = 0;
-        setConnected(true);
-      };
-      socket.onclose = () => {
-        setConnected(false);
+      socket.onclose = (ev) => {
+        if (live) setConnected(false);
         if (stopped) return;
-        // Exponential-ish backoff, cap at 8s.
-        const delay = Math.min(8000, 500 * Math.pow(1.6, attempts));
+        // 4400 and 4404: no such stream, so asking again won't help.
+        if (ev.code === 4400 || ev.code === 4404) return;
+        // 1s, 2s, 4s... up to a minute.
+        const delay = Math.min(60_000, 1000 * 2 ** attempts);
         attempts += 1;
         timer = setTimeout(connect, delay);
       };
@@ -64,8 +64,11 @@ export function useWebSocket({ path, onFrame, enabled = true }: UseWsOptions) {
         } catch {
           return;
         }
-        if (frame.type === "snapshot") setSnapshot(frame);
-        if (frame.type === "warning") setWarning(frame.detail);
+        if (!live) {
+          live = true;
+          attempts = 0;
+          setConnected(true);
+        }
         onFrameRef.current?.(frame);
       };
     }
@@ -78,5 +81,5 @@ export function useWebSocket({ path, onFrame, enabled = true }: UseWsOptions) {
     };
   }, [path, enabled]);
 
-  return { snapshot, connected, warning };
+  return { connected };
 }

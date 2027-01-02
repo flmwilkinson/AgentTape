@@ -8,6 +8,7 @@ import { formatScore, realDescription } from "@/lib/format";
 import { CompareTrayToggle } from "@/components/compare-tray";
 import { Dropdown } from "@/components/dropdown";
 import { MobileRankList, type MobileRankItem } from "@/components/mobile-rank-list";
+import { WideOnly } from "@/components/wide-only";
 import { MoverChip } from "@/components/mover-chip";
 import { RankArrow } from "@/components/rank-arrow";
 import { WatchToggle } from "@/components/watch-toggle";
@@ -200,7 +201,7 @@ export function SectorMembersPanel({ members }: Props) {
         })}
       />
 
-      <div className="hidden overflow-x-auto rounded-md border border-border bg-card md:block">
+      <WideOnly>
         <table className="num w-full min-w-[680px] text-sm">
           <thead className="text-xs uppercase tracking-wider text-muted-foreground">
             <tr className="border-b border-border">
@@ -285,7 +286,7 @@ export function SectorMembersPanel({ members }: Props) {
             })}
           </tbody>
         </table>
-      </div>
+      </WideOnly>
 
     </section>
   );

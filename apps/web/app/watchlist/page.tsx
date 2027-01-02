@@ -7,6 +7,7 @@ import { api } from "@/lib/api-client";
 import { formatScore } from "@/lib/format";
 import { useWatchlist } from "@/lib/watchlist";
 import { MobileRankList, type MobileRankItem } from "@/components/mobile-rank-list";
+import { WideOnly } from "@/components/wide-only";
 import { MoverChip } from "@/components/mover-chip";
 import { RankArrow } from "@/components/rank-arrow";
 import { WatchToggle } from "@/components/watch-toggle";
@@ -85,7 +86,7 @@ export default function WatchlistPage() {
             })
             .filter((x): x is MobileRankItem => x !== null)}
         />
-        <section className="hidden overflow-x-auto rounded-md border border-border bg-card md:block">
+        <WideOnly>
           <table className="num w-full min-w-[640px] text-sm">
             <thead className="text-xs uppercase tracking-wider text-muted-foreground">
               <tr className="border-b border-border">
@@ -154,7 +155,7 @@ export default function WatchlistPage() {
               })}
             </tbody>
           </table>
-        </section>
+        </WideOnly>
         </>
       )}
     </div>

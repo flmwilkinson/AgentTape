@@ -20,6 +20,7 @@ import { RankArrow } from "@/components/rank-arrow";
 import { TableSkeleton } from "@/components/skeleton";
 import { ToggleGroup } from "@/components/toggle-group";
 import { WatchToggle } from "@/components/watch-toggle";
+import { WideOnly } from "@/components/wide-only";
 
 // Foundation-model board, rendered by app/models/page.tsx.
 //
@@ -214,7 +215,7 @@ type SortKey =
 // "Score" pill (clicking the active pill reverts to rank, which is
 // what most users want — "stop sorting by this pillar").
 // Rows shown before "Show all".
-const INITIAL_ROWS = 100;
+const INITIAL_ROWS = 50;
 
 const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: "rank", label: "Score" },
@@ -478,13 +479,13 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
       </div>
 
       {isLoading ? (
-        <section className="hidden overflow-x-auto rounded-md border border-border bg-card md:block">
+        <WideOnly>
           <table className="num w-full min-w-[640px] text-sm">
             <tbody>
               <TableSkeleton rows={8} cols={6} />
             </tbody>
           </table>
-        </section>
+        </WideOnly>
       ) : isError && all.length === 0 ? (
         <section className="rounded-md border border-dashed border-border bg-card p-8 text-center">
           <p className="text-sm text-muted-foreground">
@@ -537,7 +538,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
             };
           })}
         />
-        <section className="hidden overflow-x-auto rounded-md border border-border bg-card md:block">
+        <WideOnly>
           <table className="num w-full min-w-[640px] text-sm">
             <thead className="text-xs uppercase tracking-wider text-muted-foreground">
               <tr className="border-b border-border">
@@ -680,7 +681,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
               })}
             </tbody>
           </table>
-        </section>
+        </WideOnly>
         {visible.length < filtered.length && (
           <div className="text-center">
             <button

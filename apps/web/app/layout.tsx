@@ -8,6 +8,7 @@ import { GlobalKeyboardShortcuts } from "@/components/global-keyboard-shortcuts"
 import { NavDesktop } from "@/components/nav-desktop";
 import { NavMobile } from "@/components/nav-mobile";
 import { NavMobileTop } from "@/components/nav-mobile-top";
+import { NavProgress } from "@/components/nav-progress";
 import { SiteFooter } from "@/components/site-footer";
 import { ToastHost } from "@/components/toast-host";
 import { SITE_OWNER, SITE_OWNER_GITHUB } from "@/lib/site";
@@ -172,6 +173,7 @@ export default function RootLayout({
         />
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem>
           <QueryProvider>
+            <NavProgress />
             <NavDesktop />
             <NavMobileTop />
             <GlobalKeyboardShortcuts />
