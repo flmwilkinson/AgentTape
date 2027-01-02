@@ -66,7 +66,6 @@ class GithubProjectsIngestor(Ingestor):
             lambda repo: {
                 "repo": repository(repo, f"stargazerCount forkCount {_releases(FIRST_RELEASES)}")
             },
-            size=100,
         )
         now = datetime.now(UTC)
         out: list[SignalReading] = []
