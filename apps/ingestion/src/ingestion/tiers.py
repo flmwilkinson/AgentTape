@@ -50,7 +50,6 @@ from ingestion.sources import (
     PyPIMonthlyIngestor,
     RedditMentions7dIngestor,
     RedditPoints7dIngestor,
-    StackOverflowQuestions7dIngestor,
     WikipediaViews30dIngestor,
 )
 
@@ -63,8 +62,6 @@ FAST: list[type[Ingestor]] = [
 
 MEDIUM: list[type[Ingestor]] = [
     GithubForksIngestor,
-    GithubContributorsIngestor,
-    GithubCommits7dIngestor,
     HFLikesIngestor,
     HFDownloads30dIngestor,
     RedditPoints7dIngestor,
@@ -72,7 +69,6 @@ MEDIUM: list[type[Ingestor]] = [
     NPMWeeklyIngestor,
     PyPIMonthlyIngestor,
     MCPRegistryListedIngestor,
-    StackOverflowQuestions7dIngestor,
     GithubMentions7dIngestor,
     # MastodonMentions7dIngestor is deliberately not scheduled:
     # anonymous /api/v2/search returns an empty statuses list on every
@@ -80,12 +76,10 @@ MEDIUM: list[type[Ingestor]] = [
     # ~5 requests per agent per hour. Re-add once it has an
     # authenticated instance token.
     # Migration 0007 — Priority A/B signal ingestors at the medium
-    # cadence. They're either GitHub-token-rate-bounded (releases,
-    # close-rate) or external API soft-rate (Docker, Crates, Discord).
+    # cadence.
     DockerHubPulls30dIngestor,
     CratesDownloads90dIngestor,
     GithubReleases90dIngestor,
-    GithubIssueCloseRate30dIngestor,
     DiscordMembersIngestor,
     # Blended $/M price for every OpenRouter model — the Efficiency
     # pillar's cost input. One public request per tick.
@@ -114,10 +108,16 @@ SLOW: list[type[Ingestor]] = [
     # internal once-a-week gate.
     WikipediaViews30dIngestor,
     GoogleTrendsScoreIngestor,
-    # First-response-hours is per-issue API-heavy (one comments fetch
-    # per recent issue, capped at 30 issues × ~500 repos). Daily is
-    # plenty given the underlying medians don't move that fast.
+    # Issues over 30 days, and commits over 7 (which no score uses, only
+    # the fake-star check). None moves much in an hour, and GitHub makes
+    # us pause after about a minute of work this heavy, so they stay out
+    # of the hourly run.
     GithubFirstResponseHours30dIngestor,
+    GithubIssueCloseRate30dIngestor,
+    GithubCommits7dIngestor,
+    # One request per repository (GitHub has no batched count), and a
+    # project's contributors barely change within a day.
+    GithubContributorsIngestor,
     # Cumulative count of GitHub repos referencing each FM. Slow
     # tier — the underlying number doesn't churn faster than daily,
     # and the GitHub Code Search API is the slowest of our github

@@ -49,7 +49,6 @@ from ingestion.sources.reddit import (
     RedditMentions7dIngestor,
     RedditPoints7dIngestor,
 )
-from ingestion.sources.stackoverflow import StackOverflowQuestions7dIngestor
 from ingestion.sources.wikipedia import WikipediaViews30dIngestor
 
 __all__ = [
@@ -92,6 +91,5 @@ __all__ = [
     "RedditMentions7dIngestor",
     "RedditPoints7dIngestor",
     "SignalReading",
-    "StackOverflowQuestions7dIngestor",
     "WikipediaViews30dIngestor",
 ]

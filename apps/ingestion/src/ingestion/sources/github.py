@@ -3,9 +3,8 @@
 When ``GITHUB_TOKEN`` is set we batch up to 100 repos per GraphQL query,
 which is the only realistic way to keep the FAST tier under 5 min for
 hundreds of agents. Without a token we fall back to the REST endpoints
-for stars/forks (slower, lower rate limit). Contributors and 7-day
-commits use REST regardless because GraphQL doesn't expose a clean
-"commits in the last 7 days" aggregate.
+for stars/forks (slower, lower rate limit). Contributor counts exist
+only in REST, one request per repository, so they are collected daily.
 """
 from __future__ import annotations
 
@@ -18,11 +17,11 @@ import httpx
 
 from ingestion.enums import SignalSource
 from ingestion.sources.base import AgentRow, Ingestor, SignalReading
+from ingestion.sources.github_graphql import ask_about_repos, repository
 
 log = logging.getLogger(__name__)
 
 GITHUB_API = "https://api.github.com"
-GITHUB_GRAPHQL = "https://api.github.com/graphql"
 
 
 def _split_repo(full_name: str) -> tuple[str, str] | None:
@@ -54,13 +53,8 @@ class GithubStarsIngestor(Ingestor):
             return []
 
         if self.settings.github_token:
-            return await _batched_repo_query(
-                self._http,
-                self.settings.github_token,
-                targets,
-                fields=("stargazerCount",),
-                map_field="stargazerCount",
-                source=SignalSource.GITHUB_STARS,
+            return await _one_field(
+                self._http, self.settings.github_token, agents, "stargazerCount", self.source
             )
         return await _rest_per_repo(
             self._http, targets, "stargazers_count", SignalSource.GITHUB_STARS
@@ -85,13 +79,8 @@ class GithubForksIngestor(Ingestor):
         if not targets:
             return []
         if self.settings.github_token:
-            return await _batched_repo_query(
-                self._http,
-                self.settings.github_token,
-                targets,
-                fields=("forkCount",),
-                map_field="forkCount",
-                source=SignalSource.GITHUB_FORKS,
+            return await _one_field(
+                self._http, self.settings.github_token, agents, "forkCount", self.source
             )
         return await _rest_per_repo(
             self._http, targets, "forks_count", SignalSource.GITHUB_FORKS
@@ -102,41 +91,56 @@ class GithubForksIngestor(Ingestor):
 
 
 class GithubContributorsIngestor(Ingestor):
-    """Distinct contributors in the past year (capped at 100 by REST API)."""
+    """Number of contributors (capped at 100, one page of the REST API)."""
 
     name: ClassVar[str] = "github_contributors"
     source: ClassVar[SignalSource] = SignalSource.GITHUB_CONTRIBUTORS
-    tier: ClassVar[str] = "medium"
+    tier: ClassVar[str] = "slow"
+
+    async def collect(self, agents: list[AgentRow], redis_client: Any) -> dict[str, int]:
+        from ingestion.queue import unread_first
+
+        ordered = await unread_first(redis_client, agents, self.source.value)
+        return await super().collect(ordered, redis_client)
 
     async def fetch(self, agents: list[AgentRow]) -> list[SignalReading]:
+        targets = [(a, t) for a in agents if (t := _split_repo(a.github_repo or ""))]
+        headers = _auth_headers(self.settings.github_token)
+        slots = asyncio.Semaphore(4)
         out: list[SignalReading] = []
-        token = self.settings.github_token
-        for a in agents:
-            split = _split_repo(a.github_repo or "")
-            if not split:
-                continue
-            owner, repo = split
-            try:
-                r = await self._http.get(
-                    f"{GITHUB_API}/repos/{owner}/{repo}/contributors",
-                    params={"per_page": 100, "anon": "true"},
-                    headers=_auth_headers(token),
-                )
-            except httpx.HTTPError as e:
-                log.warning("contributors fetch failed for %s: %s", a.github_repo, e)
-                continue
+        refused = False
+
+        async def one(a: AgentRow, owner: str, repo: str) -> None:
+            nonlocal refused
+            async with slots:
+                if refused:
+                    return
+                try:
+                    r = await self._http.get(
+                        f"{GITHUB_API}/repos/{owner}/{repo}/contributors",
+                        params={"per_page": 100, "anon": "true"},
+                        headers=headers,
+                    )
+                except httpx.HTTPError as e:
+                    log.warning("contributors fetch failed for %s: %s", a.github_repo, e)
+                    return
+            if r.status_code == 429 or r.headers.get("x-ratelimit-remaining") == "0":
+                refused = True
             if r.status_code != 200:
-                continue
+                return
             data = r.json()
-            count = len(data) if isinstance(data, list) else 0
             out.append(
                 SignalReading(
                     agent_id=a.id,
                     source=SignalSource.GITHUB_CONTRIBUTORS,
-                    value=float(count),
+                    value=float(len(data) if isinstance(data, list) else 0),
                     captured_at=datetime.now(UTC),
                 )
             )
+
+        await asyncio.gather(*(one(a, *t) for a, t in targets))
+        if refused:
+            log.warning("contributors: GitHub limit reached, got %d of %d", len(out), len(targets))
         return out
 
 
@@ -146,35 +150,33 @@ class GithubContributorsIngestor(Ingestor):
 class GithubCommits7dIngestor(Ingestor):
     name: ClassVar[str] = "github_commits_7d"
     source: ClassVar[SignalSource] = SignalSource.GITHUB_COMMITS_7D
-    tier: ClassVar[str] = "medium"
+    tier: ClassVar[str] = "slow"
 
     async def fetch(self, agents: list[AgentRow]) -> list[SignalReading]:
-        out: list[SignalReading] = []
         token = self.settings.github_token
-        since = (datetime.now(UTC) - timedelta(days=7)).isoformat()
-        for a in agents:
-            split = _split_repo(a.github_repo or "")
-            if not split:
+        if not token:
+            return []
+        since = (datetime.now(UTC) - timedelta(days=7)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        history = f'history(since: "{since}") {{ totalCount }}'
+
+        def questions(repo: str) -> dict[str, str]:
+            branch = f"defaultBranchRef {{ target {{ ... on Commit {{ {history} }} }} }}"
+            return {"repo": repository(repo, branch)}
+
+        answers = await ask_about_repos(self._http, token, agents, questions)
+        now = datetime.now(UTC)
+        out: list[SignalReading] = []
+        for agent_id, a in answers.items():
+            branch = (a["repo"] or {}).get("defaultBranchRef")
+            if not branch:  # gone, or an empty repository
                 continue
-            owner, repo = split
-            try:
-                r = await self._http.get(
-                    f"{GITHUB_API}/repos/{owner}/{repo}/commits",
-                    params={"since": since, "per_page": 100},
-                    headers=_auth_headers(token),
-                )
-            except httpx.HTTPError:
-                continue
-            if r.status_code != 200:
-                continue
-            commits = r.json()
-            count = len(commits) if isinstance(commits, list) else 0
             out.append(
                 SignalReading(
-                    agent_id=a.id,
-                    source=SignalSource.GITHUB_COMMITS_7D,
-                    value=float(count),
-                    captured_at=datetime.now(UTC),
+                    agent_id=agent_id,
+                    source=self.source,
+                    # 100 was the most the old method could count.
+                    value=float(min(100, branch["target"]["history"]["totalCount"])),
+                    captured_at=now,
                 )
             )
         return out
@@ -220,54 +222,21 @@ async def _rest_per_repo(
     return out
 
 
-async def _batched_repo_query(
+async def _one_field(
     http: httpx.AsyncClient,
     token: str,
-    targets: list[tuple[AgentRow, tuple[str, str]]],
-    fields: tuple[str, ...],
-    map_field: str,
+    agents: list[AgentRow],
+    field: str,
     source: SignalSource,
 ) -> list[SignalReading]:
-    """One GraphQL call per 100 repos. Aliases let us pack many repos in a query."""
-    field_block = " ".join(fields)
-    out: list[SignalReading] = []
-    for i in range(0, len(targets), 100):
-        batch = targets[i : i + 100]
-        parts = []
-        agent_by_alias: dict[str, AgentRow] = {}
-        for j, (a, (owner, repo)) in enumerate(batch):
-            alias = f"r{j}"
-            agent_by_alias[alias] = a
-            parts.append(
-                f'{alias}: repository(owner: "{owner}", name: "{repo}") '
-                f"{{ {field_block} }}"
-            )
-        query = "query { " + " ".join(parts) + " }"
-        try:
-            r = await http.post(
-                GITHUB_GRAPHQL,
-                json={"query": query},
-                headers={
-                    "Authorization": f"Bearer {token}",
-                    "Accept": "application/json",
-                },
-            )
-        except httpx.HTTPError:
-            continue
-        if r.status_code != 200:
-            continue
-        data: dict[str, Any] = r.json().get("data") or {}
-        captured = datetime.now(UTC)
-        for alias, agent in agent_by_alias.items():
-            node = data.get(alias)
-            if not node or map_field not in node:
-                continue
-            out.append(
-                SignalReading(
-                    agent_id=agent.id,
-                    source=source,
-                    value=float(node[map_field] or 0),
-                    captured_at=captured,
-                )
-            )
-    return out
+    answers = await ask_about_repos(
+        http, token, agents, lambda repo: {"repo": repository(repo, field)}, size=100
+    )
+    now = datetime.now(UTC)
+    return [
+        SignalReading(
+            agent_id=agent_id, source=source, value=float(a["repo"][field]), captured_at=now
+        )
+        for agent_id, a in answers.items()
+        if a["repo"]
+    ]

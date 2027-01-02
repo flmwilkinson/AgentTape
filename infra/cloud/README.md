@@ -24,7 +24,6 @@ revoke and reissue every key in it. Sources:
 - `HUGGINGFACE_TOKEN` → https://huggingface.co/settings/tokens
 - `ANTHROPIC_API_KEY` → https://console.anthropic.com/settings/keys
 - `VOYAGE_API_KEY` → https://www.voyageai.com/
-- `STACKEXCHANGE_KEY` → https://stackapps.com/apps/oauth
 - `BLUESKY_APP_PASSWORD` → https://bsky.app/settings/app-passwords (delete + create new)
 - `PRODUCT_HUNT_TOKEN` → https://api.producthunt.com/v2/oauth/applications
 

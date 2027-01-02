@@ -30,6 +30,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ingestion.sources.base import (
+    NO_DATA,
     AgentRow,
     SignalReading,
     spike_payload,
@@ -113,13 +114,25 @@ async def enqueue(
                     entry["spike"] = json.dumps(spike)
             pipe.xadd(STREAM, entry, maxlen=STREAM_MAX, approximate=True)
             stats["written"] += 1
-            if "check" not in entry:
+            if "check" not in entry and r.value != NO_DATA:
                 ticks += tick_messages(r, prior, slug_by_id.get(r.agent_id), spike)
         if updates:
             pipe.hset(LATEST, mapping=updates)
             await pipe.execute()
         await _announce(redis_client, ticks)
     return stats
+
+
+async def unread_first(
+    redis_client: Any, agents: Sequence[AgentRow], source: str
+) -> list[AgentRow]:
+    """The agents with no reading from ``source`` yet, then the rest, so a
+    run that is cut short still gets to agents it has never measured."""
+    if not agents:
+        return []
+    known = await redis_client.hmget(LATEST, [_field(a.id, source) for a in agents])
+    unread = {a.id for a, v in zip(agents, known, strict=True) if v is None}
+    return sorted(agents, key=lambda a: a.id not in unread)
 
 
 async def _announce(redis_client: Any, messages: Sequence[tuple[str, str]]) -> None:

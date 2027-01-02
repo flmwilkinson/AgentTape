@@ -1,105 +1,60 @@
 """github_issue_close_rate_30d — maintainer responsiveness as a quality signal.
 
-Closed issues last 30d divided by opened issues last 30d. ≥1.0 means the
-project is keeping up; <0.5 means it's drifting into bug-tracker
-abandonment regardless of star count. We multiply by 100 so the value
-sits naturally on the same 0–100ish scale as other quality signals,
-clamped to 200 (sustained 2× close-rate is "very responsive" but not
-infinitely better).
+Issues closed in the last 30 days per 100 opened. 100 or more means the
+project is keeping up; under 50 means it is falling behind however many
+stars it has. Capped at 200: closing twice as many as arrive is "very
+responsive", not infinitely better.
 
-GitHub's search API returns total counts for queries like
-``repo:{owner}/{repo} is:issue created:>={since}`` so we don't have to
-walk every issue.
+A project with no new issues in 30 days has nothing to keep up with, so
+there is no rate to report. Until January 2027 it was given 100, which
+scores an average 50: a made-up mark that six in ten projects shared.
 """
 from __future__ import annotations
 
-import asyncio
-import logging
 from datetime import UTC, datetime, timedelta
 from typing import ClassVar
 
-import httpx
-
 from ingestion.enums import SignalSource
-from ingestion.sources.base import AgentRow, Ingestor, SignalReading
-
-log = logging.getLogger(__name__)
-
-SEARCH = "https://api.github.com/search/issues"
+from ingestion.sources.base import NO_DATA, AgentRow, Ingestor, SignalReading
+from ingestion.sources.github_graphql import ask_about_repos
 
 
 class GithubIssueCloseRate30dIngestor(Ingestor):
     name: ClassVar[str] = "github_issue_close_rate_30d"
     source: ClassVar[SignalSource] = SignalSource.GITHUB_ISSUE_CLOSE_RATE_30D
-    tier: ClassVar[str] = "medium"
+    tier: ClassVar[str] = "slow"
 
     async def fetch(self, agents: list[AgentRow]) -> list[SignalReading]:
         token = self.settings.github_token
         if not token:
-            # Search API rate limit is 30 req/min authenticated, 10
-            # unauthenticated. With two queries per agent we'd burn
-            # the anonymous quota in a tier — skip.
             return []
-        # Search API is the one that throttles fastest, so serialize.
-        sem = asyncio.Semaphore(2)
         since = (datetime.now(UTC) - timedelta(days=30)).strftime("%Y-%m-%d")
-        headers = {
-            "Authorization": f"Bearer {token}",
-            "Accept": "application/vnd.github+json",
-            "User-Agent": self.settings.user_agent,
-        }
 
-        async def one(a: AgentRow) -> SignalReading | None:
-            if not a.github_repo or "/" not in a.github_repo:
-                return None
-            async with sem:
-                opened = await _count(
-                    self._http,
-                    headers,
-                    f"repo:{a.github_repo} is:issue created:>={since}",
-                )
-                if opened is None:
-                    return None
-                closed = await _count(
-                    self._http,
-                    headers,
-                    f"repo:{a.github_repo} is:issue closed:>={since}",
-                )
-            if closed is None:
-                return None
-            if opened == 0:
-                # No new issues in 30d. Treat as a healthy baseline
-                # rather than a divide-by-zero — score 100 (i.e. 1.0
-                # close-rate) so quiet repos don't get punished.
-                ratio = 1.0
-            else:
-                ratio = closed / opened
-            value = max(0.0, min(2.0, ratio)) * 100.0
-            return SignalReading(
-                agent_id=a.id,
-                source=SignalSource.GITHUB_ISSUE_CLOSE_RATE_30D,
-                value=value,
-                captured_at=datetime.now(UTC),
+        def questions(repo: str) -> dict[str, str]:
+            return {
+                "opened": _count(f"repo:{repo} is:issue created:>={since}"),
+                "closed": _count(f"repo:{repo} is:issue closed:>={since}"),
+            }
+
+        answers = await ask_about_repos(self._http, token, agents, questions)
+        now = datetime.now(UTC)
+        return [
+            SignalReading(
+                agent_id=agent_id,
+                source=self.source,
+                value=_close_rate(a["opened"]["issueCount"], a["closed"]["issueCount"]),
+                captured_at=now,
             )
+            for agent_id, a in answers.items()
+            if a["opened"] and a["closed"]
+        ]
 
-        results = await asyncio.gather(*(one(a) for a in agents))
-        return [r for r in results if r is not None]
+
+def _count(search: str) -> str:
+    return f'search(type: ISSUE, query: "{search}") {{ issueCount }}'
 
 
-async def _count(http: httpx.AsyncClient, headers: dict[str, str], q: str) -> int | None:
-    """Total_count for a /search/issues query, or None on transient error."""
-    try:
-        r = await http.get(
-            SEARCH, headers=headers, params={"q": q, "per_page": 1}
-        )
-    except Exception:  # noqa: BLE001
-        return None
-    if r.status_code == 422:
-        # Malformed search; treat as no signal rather than crash.
-        return None
-    if r.status_code != 200:
-        return None
-    try:
-        return int((r.json() or {}).get("total_count") or 0)
-    except (ValueError, TypeError):
-        return None
+def _close_rate(opened: int, closed: int) -> float:
+    if opened == 0:
+        return NO_DATA
+    return min(2.0, closed / opened) * 100.0
