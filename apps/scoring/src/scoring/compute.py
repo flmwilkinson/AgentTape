@@ -63,6 +63,7 @@ from scoring.batch import (
     ScoringBatch,
     insert_score_events,
     insert_scores,
+    is_no_data,
     load_batch,
 )
 from scoring.breakdown import pillar_breakdown, store_breakdowns
@@ -129,7 +130,6 @@ ANCHORS: dict[SignalSource, float] = {
     SignalSource.REDDIT_MENTIONS_7D: 10,
     SignalSource.REDDIT_POINTS_7D: 100,
     SignalSource.BLUESKY_MENTIONS_7D: 10,
-    SignalSource.STACKOVERFLOW_QUESTIONS_7D: 5,
     SignalSource.PRODUCTHUNT_UPVOTES: 100,
     SignalSource.ARXIV_CITATIONS: 100,
     # Migration 0007 — Priority A/B/C signals.
@@ -316,7 +316,6 @@ ADOPTION_GROUPS_APPLICATION: tuple[SignalGroup, ...] = (
         (
             SignalSource.GITHUB_MENTIONS_7D,
             SignalSource.NEWS_MENTIONS_30D,
-            SignalSource.STACKOVERFLOW_QUESTIONS_7D,
             SignalSource.PRODUCTHUNT_UPVOTES,
         ),
     ),
@@ -435,6 +434,10 @@ def combine_groups(
 #   WIKIPEDIA_VIEWS_30D — no scout sets facts["wikipedia_title"].
 #   ARXIV_CITATIONS for foundation models — no FM has arxiv_ids
 #     (applications keep it; the arXiv scout sets theirs).
+# STACKOVERFLOW_QUESTIONS_7D was dropped in January 2027 and its collector
+# removed. It looked for a tag named after the project, and Stack Overflow
+# answers 0 for a tag that doesn't exist, so 282 of the 286 readings in the
+# top 300 were zeros, and a zero made up about a quarter of Adoption.
 
 PILLAR_SOURCES_APPLICATION: dict[str, list[SignalSource]] = {
     # Scored by group, see ADOPTION_GROUPS_APPLICATION.
@@ -580,7 +583,7 @@ async def _latest_value(
         {"aid": agent_id, "src": source.value},
     )
     row = r.first()
-    if row is None:
+    if row is None or is_no_data(row[0]):
         return None
     max_age = MAX_READING_AGE_DAYS.get(source)
     if max_age is not None and row[1] < datetime.now(UTC) - timedelta(days=max_age):
@@ -612,7 +615,7 @@ async def _value_at(
         {"aid": agent_id, "src": source.value, "cutoff": cutoff},
     )
     row = r.first()
-    return float(row[0]) if row else None
+    return float(row[0]) if row and not is_no_data(row[0]) else None
 
 
 MIN_BENCHMARK_COVERAGE = 3

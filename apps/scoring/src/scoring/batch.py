@@ -23,6 +23,14 @@ MOMENTUM_DAYS = 7
 WRITE_CHUNK = 1000
 
 
+def is_no_data(value: Any) -> bool:
+    """No metric can be negative. Ingestion stores -1 when it looked and
+    there was nothing to measure, such as the share of issues closed in a
+    month when none were opened. It replaces the last reading, which would
+    otherwise count for ever."""
+    return float(value) < 0
+
+
 @dataclass
 class ScoringBatch:
     """Inputs for one recompute, keyed by agent (and source)."""
@@ -94,6 +102,8 @@ async def load_batch(
         for row in await session.execute(
             text(_VALUES_SQL), {"ids": ids, "sources": names, "cutoff": cutoff}
         ):
+            if is_no_data(row.value):
+                continue
             if target is batch.latest and row.source in oldest:
                 if row.captured_at < oldest[row.source]:
                     continue

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState, type MouseEventHandler } from "react";
+import { useMemo, useState, type MouseEventHandler, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
 import { formatScore } from "@/lib/format";
@@ -9,6 +9,7 @@ import {
   bestValueSlugs,
   fetchAllModels,
   formatPrice,
+  isMainModel,
   type ModelOutput,
   type ModelRow,
 } from "@/lib/models";
@@ -157,12 +158,6 @@ function inOutputTab(m: ModelRow, tab: string): boolean {
   return tab === "media" ? m.output === "audio" || m.output === "video" : m.output === tab;
 }
 
-// Listed on the board by default: a model in its own right that
-// OpenRouter still serves.
-function isMain(m: ModelRow): boolean {
-  return !m.variant && !m.retired;
-}
-
 const VARIANT_LABEL: Record<string, string> = {
   batch: "batch tier",
   free: "free tier",
@@ -226,7 +221,14 @@ const SORT_OPTIONS: { key: SortKey; label: string }[] = [
   { key: "momentum", label: "Mom" },
 ];
 
-export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
+export function ModelsBoard({
+  initial,
+  answer,
+}: {
+  initial: ModelRow[] | null;
+  // The ranking in one sentence, rendered on the server.
+  answer: ReactNode;
+}) {
   const [output, setOutput] = useState<string>("text");
   const [includeHidden, setIncludeHidden] = useState(false);
   const [family, setFamily] = useState<string>("");
@@ -261,11 +263,11 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
   // Models per output tab, and how many rows "Show variants" would add.
   const tabCounts = useMemo(() => {
     const c: Record<string, number> = {};
-    for (const o of OUTPUTS) c[o.v] = all.filter((m) => isMain(m) && inOutputTab(m, o.v)).length;
+    for (const o of OUTPUTS) c[o.v] = all.filter((m) => isMainModel(m) && inOutputTab(m, o.v)).length;
     return c;
   }, [all]);
   const hiddenInTab = useMemo(
-    () => all.filter((m) => !isMain(m) && inOutputTab(m, output)).length,
+    () => all.filter((m) => !isMainModel(m) && inOutputTab(m, output)).length,
     [all, output],
   );
 
@@ -274,7 +276,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
   // board numbered its first ten #1, #3, #4, #5, #8...
   const boardRank = useMemo(() => {
     const ranked = all
-      .filter((m) => isMain(m) && inOutputTab(m, output) && m.score?.agent_score != null)
+      .filter((m) => isMainModel(m) && inOutputTab(m, output) && m.score?.agent_score != null)
       .sort((a, b) => (b.score?.agent_score ?? 0) - (a.score?.agent_score ?? 0));
     return new Map(ranked.map((m, i) => [m.slug, i + 1]));
   }, [all, output]);
@@ -282,13 +284,13 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
   // The tab's price-quality frontier, over its main models whatever
   // the other filters, so filtering by family doesn't move the marker.
   const bestValue = useMemo(
-    () => bestValueSlugs(all.filter((m) => isMain(m) && inOutputTab(m, output))),
+    () => bestValueSlugs(all.filter((m) => isMainModel(m) && inOutputTab(m, output))),
     [all, output],
   );
 
   const filtered = useMemo(() => {
     let out: ModelRow[] = all.filter(
-      (m) => inOutputTab(m, output) && (includeHidden || isMain(m)),
+      (m) => inOutputTab(m, output) && (includeHidden || isMainModel(m)),
     );
     if (family) out = out.filter((m) => familyOf(m.slug) === family);
     if (tier === "free") out = out.filter((m) => isFree(m));
@@ -369,6 +371,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
         <h1 className="editorial mt-2 text-3xl font-semibold leading-tight md:text-5xl md:leading-[1.05]">
           The model board.
         </h1>
+        {answer}
         <p className="mt-3 max-w-2xl text-sm text-muted-foreground md:text-base">
           Every foundation model OpenRouter serves, ranked by AgentScore,
           one ranking per kind of output. Quality from benchmarks carries
@@ -597,7 +600,7 @@ export function ModelsBoard({ initial }: { initial: ModelRow[] | null }) {
                     key={m.id}
                     className={cn(
                       "border-b border-border last:border-b-0",
-                      !isMain(m) && "text-muted-foreground",
+                      !isMainModel(m) && "text-muted-foreground",
                     )}
                   >
                     <td className="px-3 py-2 text-right font-mono text-muted-foreground">

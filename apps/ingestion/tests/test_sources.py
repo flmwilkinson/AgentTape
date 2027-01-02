@@ -15,7 +15,7 @@ from ingestion.enums import SignalSource
 from ingestion.sources.arxiv import ArxivIngestor
 from ingestion.sources.base import AgentRow
 from ingestion.sources.benchmarks import BenchmarksIngestor
-from ingestion.sources.github import GithubStarsIngestor
+from ingestion.sources.github import GithubProjectsIngestor
 from ingestion.sources.hackernews import HNMentions7dIngestor
 from ingestion.sources.huggingface import (
     HFDownloads30dIngestor,
@@ -62,45 +62,16 @@ async def test_github_stars_uses_rest_without_token():
             return httpx.Response(200, json={"stargazers_count": 1234, "forks_count": 56})
         return httpx.Response(404)
 
-    ing = GithubStarsIngestor(settings, http=_client(handler))
+    ing = GithubProjectsIngestor(settings, http=_client(handler))
     try:
         readings = await ing.fetch([_agent()])
     finally:
         await ing.aclose()
 
-    assert len(readings) == 1
-    r = readings[0]
-    assert r.source == SignalSource.GITHUB_STARS
-    assert r.value == 1234.0
-
-
-async def test_github_stars_uses_graphql_with_token():
-    settings = Settings(github_token="x")
-    captured: dict[str, Any] = {}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        if request.url.host == "api.github.com" and request.url.path == "/graphql":
-            import json
-            captured["body"] = json.loads(request.content.decode())
-            return httpx.Response(
-                200,
-                json={
-                    "data": {
-                        "r0": {"stargazerCount": 42},
-                    }
-                },
-            )
-        return httpx.Response(404)
-
-    ing = GithubStarsIngestor(settings, http=_client(handler))
-    try:
-        readings = await ing.fetch([_agent()])
-    finally:
-        await ing.aclose()
-
-    assert "query" in captured["body"]
-    assert "stargazerCount" in captured["body"]["query"]
-    assert readings[0].value == 42.0
+    assert [(r.source, r.value) for r in readings] == [
+        (SignalSource.GITHUB_STARS, 1234),
+        (SignalSource.GITHUB_FORKS, 56),
+    ]
 
 
 async def test_github_stars_skips_agents_without_repo():
@@ -110,7 +81,7 @@ async def test_github_stars_skips_agents_without_repo():
     def handler(request: httpx.Request) -> httpx.Response:
         return httpx.Response(500)  # Should never be hit.
 
-    ing = GithubStarsIngestor(settings, http=_client(handler))
+    ing = GithubProjectsIngestor(settings, http=_client(handler))
     try:
         readings = await ing.fetch([a])
     finally:
@@ -1221,7 +1192,6 @@ async def test_search_phrase_replaces_a_plain_word_name_everywhere():
     from ingestion.sources.github_mentions import _query_term
     from ingestion.sources.name_tokens import search_tokens
     from ingestion.sources.producthunt import _slug_for
-    from ingestion.sources.stackoverflow import _tag_for
 
     kiro = _agent(slug="kiro", name="Kiro", github_repo=None, facts={"search_phrase": "kiro.dev"})
     assert search_tokens(kiro) == ["kiro.dev"] == _identifying_tokens(kiro)
@@ -1229,12 +1199,12 @@ async def test_search_phrase_replaces_a_plain_word_name_everywhere():
     match = _common_word_filter(kiro)
     assert match is not None
     assert match("try https://kiro.dev/ today") and not match("el trabajo me da kiro")
-    # A page, tag or server called "kiro" may be something else.
-    assert _slug_for(kiro) is None and _tag_for(kiro) is None
+    # A page or server called "kiro" may be something else.
+    assert _slug_for(kiro) is None
 
     copilot = _agent(slug="github-copilot", github_repo=None,
                      facts={"search_phrase": "GitHub Copilot"})
-    assert _slug_for(copilot) == "github-copilot" == _tag_for(copilot)
+    assert _slug_for(copilot) == "github-copilot"
 
 
 async def test_hn_counts_only_the_phrase_for_listed_products():

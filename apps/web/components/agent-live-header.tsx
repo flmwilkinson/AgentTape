@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { Wifi, WifiOff } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { formatDay } from "@/lib/as-of";
 import {
   descriptionWithoutName,
   entityKindPlural,
@@ -24,9 +25,11 @@ import { useWebSocket, type WsFrame } from "@/lib/ws";
 
 interface Props {
   agent: AgentDetail;
+  // When the scores were last refreshed, if known.
+  asOf: string | null;
 }
 
-export function AgentLiveHeader({ agent }: Props) {
+export function AgentLiveHeader({ agent, asOf }: Props) {
   const [score, setScore] = useState(agent.score);
   const { connected } = useWebSocket({
     path: `/ws/agent/${agent.slug}`,
@@ -99,6 +102,17 @@ export function AgentLiveHeader({ agent }: Props) {
             {description}
           </p>
         )}
+        {/* The whole answer in one sentence, for readers in a hurry and
+            for search engines and AI assistants to quote. */}
+        {now != null && (
+          <p className="mt-3 max-w-2xl text-sm md:text-base">
+            {agent.name} scores <strong>{formatScore(now)} out of 100</strong> on
+            AgentTape
+            {rank != null &&
+              ` and ranks #${rank.toLocaleString("en-US")} among ${entityKindPlural(agent.entity_kind)}`}
+            {asOf && `, as of ${formatDay(asOf)}`}.
+          </p>
+        )}
 
         <div className="mt-8 grid gap-8 md:grid-cols-[auto_1fr]">
           <div>
@@ -132,12 +146,6 @@ export function AgentLiveHeader({ agent }: Props) {
                   ? `${deltaPct} vs last recompute`
                   : "No 24h history yet"}
             </div>
-            {rank != null && (
-              <div className="mt-1 text-[11px] text-muted-foreground">
-                Ranked <span className="num text-foreground/85">#{rank.toLocaleString("en-US")}</span>{" "}
-                among {entityKindPlural(agent.entity_kind)}
-              </div>
-            )}
           </div>
           <PillarBar
             score={{

@@ -477,6 +477,10 @@ async def _agent_tags(session: AsyncSession, agent_id: UUID) -> list[dict[str, s
 # --------------------------------------------------------------- signals
 
 
+# Still in the table, but no longer part of any score.
+RETIRED_SOURCES = ("stackoverflow_questions_7d",)
+
+
 async def signals_for_agent(
     session: AsyncSession,
     *,
@@ -485,8 +489,16 @@ async def signals_for_agent(
     since: datetime,
     limit: int,
 ) -> list[dict[str, Any]]:
-    params: dict[str, Any] = {"id": agent_id, "since": since, "limit": limit}
-    where = ["agent_id = :id", "captured_at >= :since"]
+    params: dict[str, Any] = {
+        "id": agent_id, "since": since, "limit": limit, "retired": list(RETIRED_SOURCES),
+    }
+    where = [
+        "agent_id = :id",
+        "captured_at >= :since",
+        # -1 is ingestion's "looked, nothing to measure", not a reading.
+        "value >= 0",
+        "source <> ALL(CAST(:retired AS signal_source[]))",
+    ]
     if sources:
         where.append("source = ANY(CAST(:srcs AS signal_source[]))")
         params["srcs"] = sources

@@ -7,6 +7,7 @@ import { BackLink } from "@/components/back-link";
 import { MoverChip } from "@/components/mover-chip";
 import { RankArrow } from "@/components/rank-arrow";
 import { LiveFaq, QuickAnswer } from "@/components/live-answers";
+import { scoresAsOf } from "@/lib/as-of";
 import {
   APP_SCORING,
   CADENCE,
@@ -261,7 +262,7 @@ export default async function SectorLandingPage({
   const ranked = rankByScore(
     detail.constituents.map((c) => ({ ...c, score: c.agent.score })),
   );
-  const now = new Date();
+  const asOf = await scoresAsOf();
   const leaders = computeLeaders(
     ranked.map((c) => c.agent),
     `/indexes/${def.index_slug}`,
@@ -274,7 +275,7 @@ export default async function SectorLandingPage({
     "@type": "ItemList",
     name: h1,
     description: def.description,
-    dateModified: now.toISOString(),
+    dateModified: asOf ?? undefined,
     numberOfItems: Math.min(ranked.length, 25),
     itemListElement: ranked.slice(0, 25).map((c, i) => ({
       "@type": "ListItem",
@@ -300,7 +301,7 @@ export default async function SectorLandingPage({
         <h1 className="editorial mt-3 text-4xl font-semibold leading-tight md:text-6xl md:leading-[1.05]">
           {h1}
         </h1>
-        <QuickAnswer noun={def.noun} leaders={leaders} />
+        <QuickAnswer noun={def.noun} leaders={leaders} asOf={asOf} />
         <p className="editorial mt-4 max-w-2xl text-lg leading-relaxed text-muted-foreground md:text-xl">
           {def.intro}
         </p>

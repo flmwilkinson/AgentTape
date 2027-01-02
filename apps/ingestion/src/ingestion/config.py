@@ -22,9 +22,6 @@ class Settings(BaseSettings):
     # may be set — the citation ingestor prefers OpenAlex when present.
     semantic_scholar_api_key: str | None = None
     openalex_mailto: str | None = None
-    # Stack Overflow public read works without auth at low rate. A
-    # free key lifts the daily quota from 300 → 10,000.
-    stackexchange_key: str | None = None
     # Product Hunt: optional. If unset the ingestor soft-skips. Token
     # comes from a free OAuth app at api.producthunt.com.
     product_hunt_token: str | None = None

@@ -194,24 +194,6 @@ export function CapabilityRail({ groups }: Props) {
 
 // Skeleton for Suspense-style boundaries while the fetch is in
 // flight. Imported by the Floor page directly.
-export function CapabilityRailSkeleton() {
-  return (
-    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-      {Array.from({ length: 6 }).map((_, i) => (
-        <div
-          key={i}
-          className="animate-pulse rounded-md border border-border bg-card p-4 space-y-3"
-        >
-          <div className="h-3 w-20 rounded bg-muted/40" />
-          <div className="h-4 w-full rounded bg-muted/30" />
-          <div className="h-4 w-5/6 rounded bg-muted/30" />
-          <div className="h-4 w-4/6 rounded bg-muted/30" />
-        </div>
-      ))}
-    </div>
-  );
-}
-
 function FallbackPanel({
   kicker,
   body,

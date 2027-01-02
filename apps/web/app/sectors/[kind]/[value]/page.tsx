@@ -8,6 +8,7 @@ import { MoverChip } from "@/components/mover-chip";
 import { SectorChart } from "@/components/sector-chart";
 import { SectorMembersPanel } from "@/components/sector-members-panel";
 import { LiveFaq, QuickAnswer } from "@/components/live-answers";
+import { scoresAsOf } from "@/lib/as-of";
 import {
   APP_SCORING,
   FM_SCORING,
@@ -148,6 +149,7 @@ export default async function SectorDetailPage({ params, searchParams }: PagePar
   }
 
   const noun = sectorNoun(kind, value, ek);
+  const asOf = await scoresAsOf();
   const leaders = computeLeaders(rankByScore(members.items), `/sectors/${kind}/${value}`);
   const faqs = resolveFaqs(sectorFaqs(kind, ek, noun), leaders);
 
@@ -173,7 +175,7 @@ export default async function SectorDetailPage({ params, searchParams }: PagePar
             <span className="font-mono">{kind}:{value}</span>. Composite
             below is the cohort's average AgentScore.
           </p>
-          <QuickAnswer noun={noun} leaders={leaders} className="mt-4" />
+          <QuickAnswer noun={noun} leaders={leaders} asOf={asOf} className="mt-4" />
 
           <div className="mt-6 grid gap-6 md:grid-cols-[auto_1fr]">
             <div>

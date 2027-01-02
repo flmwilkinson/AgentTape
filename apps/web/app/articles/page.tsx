@@ -3,7 +3,7 @@ import { ARTICLES, type ArticleMeta } from "@/lib/articles";
 import { ArticlesIndex } from "@/components/articles-index";
 
 export const metadata: Metadata = {
-  title: "Articles — AgentTape",
+  title: "Articles",
   description:
     "Long-form analysis of the AI agent and foundation-model landscape. Deep dives, comparisons, and ranked guides.",
   alternates: { canonical: "/articles" },

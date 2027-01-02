@@ -13,7 +13,7 @@ export function ScoringChangeNote({
   if (changes.length === 0) return null;
   return (
     <p className={`text-xs text-muted-foreground ${className}`} suppressHydrationWarning>
-      The scoring formula changed on {changes.join(" and ")}, so moves over
+      The scoring formula changed on {[changes.slice(0, -1).join(", "), changes.at(-1)].filter(Boolean).join(" and ")}, so moves over
       this window include a one-off jump.{" "}
       <Link href="/methodology#changes" className="text-primary hover:underline">
         What changed

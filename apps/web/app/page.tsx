@@ -1,13 +1,9 @@
-import { Suspense } from "react";
 import Link from "next/link";
 import { api } from "@/lib/api-client";
 import type { AgentSummary, IndexSummary, Mover } from "@/lib/api-client";
+import { formatDay, scoresAsOf } from "@/lib/as-of";
 import { descriptionWithoutName, formatScore } from "@/lib/format";
-import {
-  CapabilityRail,
-  CapabilityRailSkeleton,
-  type CapabilityGroup,
-} from "@/components/capability-rail";
+import { CapabilityRail, type CapabilityGroup } from "@/components/capability-rail";
 import { DataStory } from "@/components/data-story";
 import { IndexCard } from "@/components/index-card";
 import { MoverChip } from "@/components/mover-chip";
@@ -44,7 +40,7 @@ const EMPTY_AGENTS_PAGE = { items: [], total: 0, limit: 30, offset: 0 };
 
 export default async function HomePage() {
   // Fan out; each call may fail on its own without taking the page down.
-  const [modelsPage, agentsPage, indexes, movers24h] = await Promise.all([
+  const [modelsPage, agentsPage, indexes, movers24h, asOf] = await Promise.all([
     api
       .listAgents({ sort: "score", limit: 30, entity_kind: "foundation_model" })
       .catch(() => EMPTY_AGENTS_PAGE),
@@ -53,6 +49,7 @@ export default async function HomePage() {
       .catch(() => EMPTY_AGENTS_PAGE),
     api.listIndexes().catch(() => []),
     api.movers("1d", 60).catch(() => []),
+    scoresAsOf(),
   ]);
 
   // Either ranking missing makes the page pointless. At runtime,
@@ -71,8 +68,10 @@ export default async function HomePage() {
   const gainers = balanceMovers(movers24h, (m) => m.delta > 0, "desc");
   const decliners = balanceMovers(movers24h, (m) => m.delta < 0, "asc");
 
-  // Index sparklines and the capability rail stream in under <Suspense>
-  // so their fetches don't hold up the first byte.
+  // No <Suspense> around the parts that fetch for themselves: it sends
+  // their text in a hidden block that only JavaScript puts in place, so
+  // crawlers that don't run it never saw it. Visitors get the cached page
+  // and don't wait for those fetches.
   return (
     <div>
       <TickerTape initial={tape} />
@@ -117,6 +116,7 @@ export default async function HomePage() {
           <p className="mt-3 text-xs text-muted-foreground">
             Scores run from 0 to 100. Models and agents are scored differently,
             so don&apos;t compare one list with the other.
+            {asOf && ` Updated ${formatDay(asOf)}.`}
           </p>
         </section>
 
@@ -129,9 +129,7 @@ export default async function HomePage() {
             trailingHref="/sectors"
             trailingLabel="All sectors →"
           />
-          <Suspense fallback={<CapabilityRailSkeleton />}>
-            <CapabilityRailLoader />
-          </Suspense>
+          <CapabilityRailLoader />
         </section>
 
         <section>
@@ -154,9 +152,7 @@ export default async function HomePage() {
             trailingHref="/indexes"
             trailingLabel="All indexes →"
           />
-          <Suspense fallback={<IndexesGridSkeleton count={Math.max(indexes.length, 6)} />}>
-            <IndexesGrid indexes={indexes} />
-          </Suspense>
+          <IndexesGrid indexes={indexes} />
           <ScoringChangeNote window="30d" className="mt-3 hidden sm:block" />
         </section>
       </div>
@@ -222,15 +218,6 @@ function Leaderboard({
     </div>
   );
 }
-
-// ---------------------------------------------------------------- streamed sub-trees
-//
-// These render under <Suspense>. While their data is in flight Next
-// streams the parent shell + skeleton fallbacks; the sub-tree HTML
-// arrives as a follow-up chunk on the same response. Net effect on a
-// cold render: TTFB drops from ~6s to ~2s when the backend is slow,
-// because indexHistories and the capability rail no longer serialise
-// behind the main Promise.all.
 
 // What the row is, under its name. "pi" or "impeccable" means nothing on
 // its own. Models get their price, since most names are familiar.
@@ -300,20 +287,6 @@ async function IndexesGrid({ indexes }: { indexes: IndexSummary[] }) {
     </>
   );
 }
-
-function IndexesGridSkeleton({ count }: { count: number }) {
-  return (
-    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {Array.from({ length: count }).map((_, i) => (
-        <div
-          key={i}
-          className="h-40 animate-pulse rounded-md border border-border bg-card"
-        />
-      ))}
-    </div>
-  );
-}
-
 
 // ----------------------------------------------- CapabilityRailLoader
 

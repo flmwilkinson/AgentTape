@@ -27,6 +27,14 @@ from ingestion.enums import SignalSource
 
 log = logging.getLogger(__name__)
 
+NO_DATA = -1.0
+"""Reading for "looked, and there is nothing to measure".
+
+The last reading stands until a new one replaces it, so sending nothing
+would leave an old value counting for ever. No real reading is negative:
+the scorer and the site treat one as no reading at all.
+"""
+
 
 @dataclass(frozen=True)
 class AgentRow:

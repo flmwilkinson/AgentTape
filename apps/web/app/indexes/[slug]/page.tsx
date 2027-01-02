@@ -2,6 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
 import { api, ApiError } from "@/lib/api-client";
+import { scoresAsOf } from "@/lib/as-of";
 import { formatScore, relativeTime } from "@/lib/format";
 import { INDEX_SUMMARIES } from "@/lib/index-summaries";
 import { BackLink } from "@/components/back-link";
@@ -18,6 +19,8 @@ import { WideOnly } from "@/components/wide-only";
 // Cached; see app/agents/[slug]. Cached HTML keeps serving when the backend is slow or
 // unreachable.
 export const revalidate = 1800;
+
+const SITE = process.env.NEXT_PUBLIC_SITE_URL ?? "https://agenttape.com";
 
 // Render on first visit, then ISR-cache (same reasoning as
 // agents/[slug]). These used to be pre-built at deploy, but the page
@@ -74,9 +77,10 @@ export default async function IndexDetailPage({
     }
     throw e;
   }
-  const [history, rebalances] = await Promise.all([
+  const [history, rebalances, asOf] = await Promise.all([
     api.indexHistory(slug, "30d").catch(() => []),
     api.indexRebalances(slug, 6).catch(() => []),
+    scoresAsOf(),
   ]);
 
   const composite = detail.composite_value;
@@ -93,7 +97,9 @@ export default async function IndexDetailPage({
     name: detail.name,
     description: detail.methodology_md ?? `${detail.name} index`,
     identifier: detail.slug,
-    url: `/indexes/${detail.slug}`,
+    url: `${SITE}/indexes/${detail.slug}`,
+    dateModified: asOf ?? undefined,
+    creator: { "@type": "Organization", name: "AgentTape", url: SITE },
   };
 
   return (

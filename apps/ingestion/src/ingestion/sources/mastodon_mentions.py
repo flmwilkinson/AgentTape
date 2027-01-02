@@ -24,7 +24,7 @@ Auth:
 Schedule: medium tier — slower than Bluesky's fast tier because
 each query hits 4 instances and Mastodon's search is heavier than
 Bluesky's, but no slower than the medium-tier social signals we
-already have (Reddit, Stack Overflow).
+already have (Reddit).
 """
 from __future__ import annotations
 

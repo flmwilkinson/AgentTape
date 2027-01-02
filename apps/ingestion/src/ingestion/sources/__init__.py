@@ -14,14 +14,12 @@ from ingestion.sources.fm_leaderboards import FMLeaderboardsIngestor
 from ingestion.sources.github import (
     GithubCommits7dIngestor,
     GithubContributorsIngestor,
-    GithubForksIngestor,
-    GithubStarsIngestor,
+    GithubProjectsIngestor,
 )
 from ingestion.sources.github_issue_velocity import (
     GithubIssueCloseRate30dIngestor,
 )
 from ingestion.sources.github_mentions import GithubMentions7dIngestor
-from ingestion.sources.github_releases import GithubReleases90dIngestor
 from ingestion.sources.github_repos_using_model import (
     GithubReposUsingModelIngestor,
 )
@@ -49,7 +47,6 @@ from ingestion.sources.reddit import (
     RedditMentions7dIngestor,
     RedditPoints7dIngestor,
 )
-from ingestion.sources.stackoverflow import StackOverflowQuestions7dIngestor
 from ingestion.sources.wikipedia import WikipediaViews30dIngestor
 
 __all__ = [
@@ -66,12 +63,10 @@ __all__ = [
     "GithubCommits7dIngestor",
     "GithubContributorsIngestor",
     "GithubFirstResponseHours30dIngestor",
-    "GithubForksIngestor",
     "GithubIssueCloseRate30dIngestor",
     "GithubMentions7dIngestor",
-    "GithubReleases90dIngestor",
+    "GithubProjectsIngestor",
     "GithubReposUsingModelIngestor",
-    "GithubStarsIngestor",
     "GoogleTrendsScoreIngestor",
     "HFDownloads30dIngestor",
     "HFLikesIngestor",
@@ -92,6 +87,5 @@ __all__ = [
     "RedditMentions7dIngestor",
     "RedditPoints7dIngestor",
     "SignalReading",
-    "StackOverflowQuestions7dIngestor",
     "WikipediaViews30dIngestor",
 ]
