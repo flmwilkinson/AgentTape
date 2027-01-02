@@ -308,8 +308,8 @@ P* = the cheapest price among models of equal or better Quality (within 2 points
         <ul className="list-disc space-y-2 pl-6">
           <li>
             Issue times and close rates now cover every agent with a GitHub
-            project. Before, most agents were never reached, so their Quality
-            was Unrated.
+            project. Before, more than a third had never been measured and many
+            readings were out of date.
           </li>
           <li>
             A project with no new issues in a month no longer gets an average

@@ -40,7 +40,7 @@ const EMPTY_AGENTS_PAGE = { items: [], total: 0, limit: 30, offset: 0 };
 
 export default async function HomePage() {
   // Fan out; each call may fail on its own without taking the page down.
-  const [modelsPage, agentsPage, indexes, movers24h, asOf] = await Promise.all([
+  const [modelsPage, agentsPage, indexes, rises24h, falls24h, asOf] = await Promise.all([
     api
       .listAgents({ sort: "score", limit: 30, entity_kind: "foundation_model" })
       .catch(() => EMPTY_AGENTS_PAGE),
@@ -48,7 +48,8 @@ export default async function HomePage() {
       .listAgents({ sort: "score", limit: 15, entity_kind: "application" })
       .catch(() => EMPTY_AGENTS_PAGE),
     api.listIndexes().catch(() => []),
-    api.movers("1d", 60).catch(() => []),
+    api.movers("1d", 60, { direction: "up" }).catch(() => []),
+    api.movers("1d", 60, { direction: "down" }).catch(() => []),
     scoresAsOf(),
   ]);
 
@@ -65,8 +66,8 @@ export default async function HomePage() {
   const models = modelsPage.items.filter((m) => !variantBaseSlug(m) && !isModelAlias(m));
   const agents = agentsPage.items;
   const tape = models.slice(0, 15).flatMap((m, i) => (agents[i] ? [m, agents[i]] : [m]));
-  const gainers = balanceMovers(movers24h, (m) => m.delta > 0, "desc");
-  const decliners = balanceMovers(movers24h, (m) => m.delta < 0, "asc");
+  const gainers = balanceMovers(rises24h, (m) => m.delta > 0, "desc");
+  const decliners = balanceMovers(falls24h, (m) => m.delta < 0, "asc");
 
   // No <Suspense> around the parts that fetch for themselves: it sends
   // their text in a hidden block that only JavaScript puts in place, so

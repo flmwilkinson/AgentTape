@@ -17,11 +17,10 @@ import { TableSkeleton } from "@/components/skeleton";
 import { ToggleGroup } from "@/components/toggle-group";
 import { WatchToggle } from "@/components/watch-toggle";
 
-// /trending — biggest movers over a window with three orthogonal
-// filters (window / kind / capability or deployment). Tag filters
-// are pushed to the API so the limit is applied AFTER the filter
-// (otherwise the slice gets truncated to whatever happens to land
-// in the top-N before tag matching).
+// /trending: biggest movers over a window. Every filter goes to the API
+// so the limit is applied after it. Direction used to be filtered here,
+// from the 100 biggest moves of either kind: on a day of falls "Rising"
+// was left with six rows.
 
 const WINDOWS = ["1h", "1d", "7d", "30d"] as const;
 const KINDS = [
@@ -70,9 +69,9 @@ export function TrendingBoard({ initial }: { initial: Mover[] | null }) {
   const [direction, setDirection] = useState<(typeof DIRECTIONS)[number]["v"]>("up");
 
   const isDefaultView =
-    window === "1d" && kind === "all" && !capability && !deployment;
+    window === "1d" && kind === "all" && !capability && !deployment && direction === "up";
   const { data: rows, isLoading, isError, isFetching, isPlaceholderData, refetch } = useQuery({
-    queryKey: ["movers", window, kind, capability, deployment],
+    queryKey: ["movers", window, kind, capability, deployment, direction],
     queryFn: () =>
       api.movers(window, 100, {
         capability: capability || undefined,
@@ -83,29 +82,18 @@ export function TrendingBoard({ initial }: { initial: Mover[] | null }) {
             : kind === "foundation_model"
               ? "foundation_model"
               : undefined,
+        direction: direction === "all" ? undefined : direction,
       }),
     initialData: isDefaultView ? (initial ?? undefined) : undefined,
     // Keep the current rows on screen while a new filter loads.
     placeholderData: keepPreviousData,
   });
 
-  // Apply direction filter + sort client-side. The /movers API
-  // returns rows ordered by absolute delta, but the user-visible
-  // expectation is "biggest rises" first (or biggest falls when
-  // filtered to falling). We re-sort here rather than push the
-  // direction param to the API so the cached query stays a single
-  // payload regardless of which direction the user is currently
-  // viewing.
-  const raw = rows ?? [];
-  const list = (() => {
-    let filtered = raw;
-    if (direction === "up") filtered = raw.filter((m) => m.delta > 0);
-    else if (direction === "down") filtered = raw.filter((m) => m.delta < 0);
-    return [...filtered].sort((a, b) => {
-      if (direction === "down") return a.delta - b.delta; // most-negative first
-      return b.delta - a.delta; // largest positive first; for "all", positive ranks above negative
-    });
-  })();
+  // The API orders by size of move. Show the biggest falls first under
+  // "Falling", otherwise the biggest rises first.
+  const list = [...(rows ?? [])].sort((a, b) =>
+    direction === "down" ? a.delta - b.delta : b.delta - a.delta,
+  );
 
   return (
     <div className="container py-8 md:py-12">

@@ -56,7 +56,8 @@ export default async function WeeklyRecapPage() {
   const headline = indexes[0] ?? null;
 
   const [
-    movers,
+    gainers,
+    decliners,
     fmMovers,
     recent,
     sectors,
@@ -64,7 +65,8 @@ export default async function WeeklyRecapPage() {
     rebalances,
     agentsPage,
   ] = await Promise.all([
-    api.movers("7d", 50).catch(() => []),
+    api.movers("7d", 50, { direction: "up" }).catch(() => []),
+    api.movers("7d", 50, { direction: "down" }).catch(() => []),
     api
       .movers("7d", 5, { entity_kind: "foundation_model" })
       .catch(() => []),
@@ -80,12 +82,6 @@ export default async function WeeklyRecapPage() {
   ]);
 
   // ---------------------------------------------------------- mover splits
-  const gainers = [...movers]
-    .filter((m) => m.delta > 0)
-    .sort((a, b) => b.delta - a.delta);
-  const decliners = [...movers]
-    .filter((m) => m.delta < 0)
-    .sort((a, b) => a.delta - b.delta);
   const topMover = gainers[0] ?? null;
 
   // ---------------------------------------------------------- sector heat

@@ -409,6 +409,9 @@ export const api = {
       capability?: string;
       deployment?: string;
       entity_kind?: "application" | "foundation_model";
+      /** Rises or falls only. Without it the biggest moves of either kind
+       *  fill the limit, and on a day of falls few rises are left. */
+      direction?: "up" | "down";
     } = {},
   ) =>
     apiFetch<Mover[]>("/movers", {

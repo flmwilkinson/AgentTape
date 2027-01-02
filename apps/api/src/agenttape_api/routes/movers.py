@@ -19,6 +19,7 @@ async def get_movers(
     entity_kind: str | None = Query(
         None, pattern="^(application|foundation_model|framework|mcp_server)$"
     ),
+    direction: str | None = Query(None, pattern="^(up|down)$"),
 ) -> list[MoverOut]:
     rows = await reader.movers(
         window=window,
@@ -26,5 +27,6 @@ async def get_movers(
         capability=capability,
         deployment=deployment,
         entity_kind=entity_kind,
+        direction=direction,
     )
     return [MoverOut(**r) for r in rows]

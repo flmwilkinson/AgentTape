@@ -7,7 +7,7 @@
 const SCORING_CHANGES = [
   { at: "2026-12-20T21:00:00Z", label: "20 December 2026" },
   { at: "2027-01-01T17:00:00Z", label: "1 January 2027" },
-  { at: "2027-01-02T14:00:00Z", label: "2 January 2027" },
+  { at: "2027-01-02T21:00:00Z", label: "2 January 2027" },
 ];
 
 const WINDOW_DAYS: Record<string, number> = { "1h": 1 / 24, "1d": 1, "7d": 7, "30d": 30, "90d": 90 };

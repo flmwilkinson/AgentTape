@@ -10,7 +10,7 @@ export const revalidate = 1800;
 export default async function TrendingPage() {
   let initial: Mover[] | null = null;
   try {
-    initial = await api.movers("1d", 100);
+    initial = await api.movers("1d", 100, { direction: "up" });
   } catch (e) {
     // At runtime, throwing makes ISR keep the last good page. At build
     // there isn't one: ship the page and let the browser fetch.

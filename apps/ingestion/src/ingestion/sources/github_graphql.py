@@ -3,7 +3,7 @@
 GitHub's ordinary API answers one question about one repository at a
 time, 5,000 an hour (30 a minute for search). At 3,800 repositories the
 hourly collectors needed more than that, so each run stopped partway and
-always at the same place: most agents were never measured at all. The
+always at the same place: 1,480 had never been measured at all. The
 GraphQL API has its own allowance, and a request covering 50 repositories
 costs 1 of its 5,000 hourly credits.
 """

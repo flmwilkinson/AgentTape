@@ -370,6 +370,7 @@ class ModelReader:
         capability: str | None = None,
         deployment: str | None = None,
         entity_kind: str | None = None,
+        direction: str | None = None,
     ) -> list[dict[str, Any]]:
         """Largest score changes over the window. ``base`` is the score at
         its start; 0 means "no readings yet" and is not a real start."""
@@ -384,6 +385,8 @@ class ModelReader:
             if capability and ("capability", capability) not in a["tagset"]:
                 continue
             if deployment and ("deployment", deployment) not in a["tagset"]:
+                continue
+            if (direction == "up" and now <= base) or (direction == "down" and now >= base):
                 continue
             out.append(
                 {
