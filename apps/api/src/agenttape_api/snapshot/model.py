@@ -17,6 +17,7 @@ from uuid import UUID
 
 import numpy as np
 
+from agenttape_api import queries
 from agenttape_api.snapshot import store
 
 log = logging.getLogger(__name__)
@@ -154,9 +155,10 @@ class ModelReader:
         merged: dict[str, list[list[float]]] = {}
         for part in (daily or {}, recent or {}):
             for source, points in part.items():
-                if sources and source not in sources:
+                if source in queries.RETIRED_SOURCES or (sources and source not in sources):
                     continue
-                kept = [p for p in points if p[0] >= start]
+                # A negative value means "nothing to measure", as in queries.
+                kept = [p for p in points if p[0] >= start and p[1] >= 0]
                 if kept:
                     merged.setdefault(source, []).extend(kept)
         cap = max(1, limit // max(1, len(merged)))

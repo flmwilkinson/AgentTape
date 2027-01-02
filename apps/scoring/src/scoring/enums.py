@@ -75,7 +75,6 @@ ADOPTION_SOURCES: list[SignalSource] = [
     SignalSource.NPM_WEEKLY,
     SignalSource.PYPI_MONTHLY,
     SignalSource.MCP_REGISTRY_LISTED,
-    SignalSource.STACKOVERFLOW_QUESTIONS_7D,
     SignalSource.PRODUCTHUNT_UPVOTES,
 ]
 

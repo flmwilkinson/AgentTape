@@ -333,6 +333,23 @@ async def test_hourly_build_matches_a_full_one(session, client, raw_redis):
         _close(hourly[u], _comparable(await client.get(u)), u)
 
 
+async def test_signals_hide_no_data_and_retired_metrics(session, client, raw_redis):
+    ids = await _seed(session)
+    for days in (60, 2):
+        await _signal(session, ids["agent-09"], "stackoverflow_questions_7d", 0, days=days)
+        await _signal(session, ids["agent-09"], "github_issue_close_rate_30d", 80, days=days)
+    await _signal(session, ids["agent-09"], "github_issue_close_rate_30d", -1, days=1)
+    await session.commit()
+    for snapshot in (False, True):
+        if snapshot:
+            await _serve_snapshot(session, raw_redis)
+        for window, points in (("30d", 1), ("all", 2)):
+            series = (await client.get(f"/agents/agent-09/signals?window={window}")).json()
+            shown = {s["source"]: [p["value"] for p in s["points"]] for s in series}
+            assert shown.pop("github_issue_close_rate_30d") == [80] * points
+            assert "stackoverflow_questions_7d" not in shown
+
+
 async def test_failed_build_leaves_the_old_snapshot(session, client, raw_redis, monkeypatch):
     await _seed(session)
     first = await _serve_snapshot(session, raw_redis)

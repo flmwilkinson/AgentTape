@@ -449,6 +449,34 @@ async def test_unbenchmarked_model_cannot_buy_value_with_price(
 # ------------------------------------------------ traffic and closed source
 
 
+async def test_nothing_to_measure_replaces_the_old_reading(
+    session, settings_with_db, redis_client
+):
+    """-1 is ingestion's "no issues were opened this month"."""
+    from scoring.batch import load_batch
+    from scoring.compute import _latest_value
+    from scoring.enums import SignalSource
+
+    from tests.conftest import add_signal, make_agent  # type: ignore
+
+    rate = SignalSource.GITHUB_ISSUE_CLOSE_RATE_30D
+    quiet = await make_agent(session, slug="quiet")
+    busy = await make_agent(session, slug="busy")
+    week_old = datetime.now(UTC) - timedelta(days=8)
+    for aid in (quiet, busy):
+        await add_signal(session, aid, "github_stars", 500)
+        await add_signal(session, aid, rate.value, 100, captured_at=week_old)
+    await add_signal(session, quiet, rate.value, -1)
+    await session.commit()
+
+    for batch in (None, await load_batch(session, [quiet, busy], SignalSource)):
+        assert await _latest_value(session, quiet, rate, batch) is None
+        assert await _latest_value(session, busy, rate, batch) == 100
+    await recompute_agents(session, [quiet, busy], redis_client, settings_with_db)
+    rows = (await session.execute(text("SELECT agent_id, quality FROM scores"))).all()
+    assert {r.agent_id: r.quality for r in rows} == {quiet: None, busy: pytest.approx(50)}
+
+
 async def test_old_openrouter_reading_lapses(session, settings_with_db):
     from tests.conftest import add_signal, make_agent  # type: ignore
 
