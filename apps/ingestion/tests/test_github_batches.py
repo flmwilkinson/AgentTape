@@ -121,7 +121,7 @@ async def test_told_to_slow_down_everyone_waits_then_asks_again():
     # The few already under way finish; nothing else is sent for a second.
     assert sum(t < times[0] + 0.9 for t in times) <= github_graphql.PARALLEL
     # Full-size groups again: smaller ones would mean more requests.
-    assert len(times) == 1 + 3 + 5
+    assert len(times) == 1 + 5 + 5
 
 
 async def test_gives_up_when_it_is_only_ever_refused(monkeypatch):
