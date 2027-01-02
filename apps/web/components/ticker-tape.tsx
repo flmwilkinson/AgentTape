@@ -79,8 +79,10 @@ export function TickerTape({ initial }: TickerTapeProps) {
       if (frame.type !== "event") return;
       const ev = frame.event as { agent_slug?: string; agent_score?: number };
       if (!ev.agent_slug || ev.agent_score == null) return;
+      // This stream carries every agent. The hourly update sends
+      // hundreds in a few seconds, nearly all of them not on the tape.
       setScores((prev) =>
-        prev[ev.agent_slug!] === ev.agent_score
+        !(ev.agent_slug! in prev) || prev[ev.agent_slug!] === ev.agent_score
           ? prev
           : { ...prev, [ev.agent_slug!]: ev.agent_score! },
       );

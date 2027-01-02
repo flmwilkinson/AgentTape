@@ -9,6 +9,7 @@ import { CompareTrayToggle } from "@/components/compare-tray";
 import { Dropdown } from "@/components/dropdown";
 import { LoadError } from "@/components/load-error";
 import { MobileRankList, type MobileRankItem } from "@/components/mobile-rank-list";
+import { WideOnly } from "@/components/wide-only";
 import { MoverChip } from "@/components/mover-chip";
 import { RankArrow } from "@/components/rank-arrow";
 import { ScoringChangeNote } from "@/components/scoring-change-note";
@@ -199,7 +200,7 @@ export function TrendingBoard({ initial }: { initial: Mover[] | null }) {
           }))}
         />
       )}
-      <div className="hidden overflow-x-auto rounded-md border border-border bg-card md:block">
+      <WideOnly>
         <table className="num w-full min-w-[640px] text-sm">
           <thead className="text-xs uppercase tracking-wider text-muted-foreground">
             <tr className="border-b border-border">
@@ -276,7 +277,7 @@ export function TrendingBoard({ initial }: { initial: Mover[] | null }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </WideOnly>
     </div>
   );
 }

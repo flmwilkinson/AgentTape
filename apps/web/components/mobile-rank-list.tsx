@@ -7,6 +7,7 @@ import { CompareTrayToggle } from "@/components/compare-tray";
 import { MoverChip } from "@/components/mover-chip";
 import { RankArrow } from "@/components/rank-arrow";
 import { WatchToggle } from "@/components/watch-toggle";
+import { useIsWide } from "@/components/wide-only";
 
 // Mobile-first card layout for rank tables. Below md the wide
 // `<table>` wrappers force horizontal scroll on every page; this
@@ -50,7 +51,8 @@ interface Props {
 }
 
 export function MobileRankList({ items, className }: Props) {
-  if (items.length === 0) return null;
+  const wide = useIsWide();
+  if (wide || items.length === 0) return null;
   return (
     <ul className={cn("space-y-2 md:hidden", className)}>
       {items.map((it) => {

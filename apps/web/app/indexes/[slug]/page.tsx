@@ -13,6 +13,7 @@ import { RankArrow } from "@/components/rank-arrow";
 import { ScoringChangeNote } from "@/components/scoring-change-note";
 import { scoringChangesIn } from "@/lib/scoring-change";
 import { WatchToggle } from "@/components/watch-toggle";
+import { WideOnly } from "@/components/wide-only";
 
 // Cached; see app/agents/[slug]. Cached HTML keeps serving when the backend is slow or
 // unreachable.
@@ -160,7 +161,7 @@ export default async function IndexDetailPage({
               rankDelta24h: c.agent.score?.rank_delta_24h ?? null,
             }))}
           />
-          <div className="hidden overflow-x-auto rounded-md border border-border bg-card md:block">
+          <WideOnly>
             <table className="num w-full min-w-[640px] text-sm">
               <thead className="text-xs uppercase tracking-wider text-muted-foreground">
                 <tr className="border-b border-border">
@@ -238,7 +239,7 @@ export default async function IndexDetailPage({
                 ))}
               </tbody>
             </table>
-          </div>
+          </WideOnly>
         </section>
 
         {/* Rebalance log */}
