@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { Download, ExternalLink, Github } from "lucide-react";
 import type { Metadata } from "next";
 import { api, ApiError } from "@/lib/api-client";
+import { scoresAsOf } from "@/lib/as-of";
 import { descriptionWithoutName, relativeTime } from "@/lib/format";
 import { agentIsIndexable, variantBaseSlug } from "@/lib/indexable";
 import { AgentBadgeSnippet } from "@/components/agent-badge-snippet";
@@ -120,13 +121,14 @@ export default async function AgentPage({
     }
     throw e;
   }
-  const [signals, similar, benchmarks, breakdown, mainModel] = await Promise.all([
+  const [signals, similar, benchmarks, breakdown, mainModel, asOf] = await Promise.all([
     // null, not []: a failed call must not be cached as "no signals".
     api.agentSignals(slug, { window: "30d" }).catch(() => null),
     api.agentSimilar(slug, 6).catch(() => []),
     api.agentBenchmarks(slug).catch(() => null),
     api.agentBreakdown(slug).catch(() => null),
     mainModelOf(agent),
+    scoresAsOf(),
   ]);
 
   // JSON-LD structured data — schema.org/Dataset is the closest fit
@@ -139,6 +141,8 @@ export default async function AgentPage({
     identifier: agent.slug,
     // schema.org URLs must be absolute; relative ones are ignored.
     url: `${SITE}/agents/${agent.slug}`,
+    dateModified: agent.score?.computed_at ?? undefined,
+    creator: { "@type": "Organization", name: "AgentTape", url: SITE },
     keywords: agent.tags.map((t) => t.value).join(", "),
     distribution: agent.github_repo
       ? [
@@ -164,7 +168,7 @@ export default async function AgentPage({
         />
       </div>
 
-      <AgentLiveHeader agent={agent} />
+      <AgentLiveHeader agent={agent} asOf={asOf} />
 
       {mainModel && (
         <div className="container pt-6">
@@ -291,7 +295,7 @@ export default async function AgentPage({
           {relativeTime(agent.score?.computed_at ?? null)}; it&apos;s
           rechecked every hour.{" "}
           {agent.score?.quality === null
-            ? "Quality is Unrated — agent has no benchmark results yet."
+            ? "Quality is Unrated: there are no benchmark results or recent issues to judge it by."
             : null}
         </div>
       </div>

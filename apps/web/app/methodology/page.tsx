@@ -27,7 +27,7 @@ const PILLARS: {
       "Benchmark results: Artificial Analysis, LMArena, SWE-bench, MMLU-Pro, Open LLM Leaderboard and others.",
     agentWeight: "20%",
     agent:
-      "Agent benchmark results where they exist, plus how fast maintainers answer issues and how many they close.",
+      "Agent benchmark results where they exist, plus how fast maintainers answer issues and how many they close. A project with no new issues in a month has nothing to measure there, so that part is left out.",
   },
   {
     name: "Adoption",
@@ -141,8 +141,8 @@ export default function MethodologyPage() {
         </div>
         <p>
           Stars, downloads, prices and mentions are collected hourly.
-          Benchmarks, token traffic and trends are collected daily. Scores are
-          recalculated every hour.
+          Benchmarks, token traffic, trends, contributors and issue times are
+          collected daily. Scores are recalculated every hour.
         </p>
 
         <H2 id="missing">When data is missing</H2>
@@ -304,6 +304,22 @@ P* = the cheapest price among models of equal or better Quality (within 2 points
           A change moves every score at once, so don&apos;t compare scores from
           before and after one.
         </p>
+        <H3>2 January 2027</H3>
+        <ul className="list-disc space-y-2 pl-6">
+          <li>
+            Issue times and close rates now cover every agent with a GitHub
+            project. Before, most agents were never reached, so their Quality
+            was Unrated.
+          </li>
+          <li>
+            A project with no new issues in a month no longer gets an average
+            mark for closing them. That metric shows as no data.
+          </li>
+          <li>
+            Stack Overflow questions no longer count. Nearly every agent scored
+            zero because it has no Stack Overflow tag.
+          </li>
+        </ul>
         <H3>1 January 2027</H3>
         <ul className="list-disc space-y-2 pl-6">
           <li>

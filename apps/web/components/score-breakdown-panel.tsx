@@ -111,7 +111,6 @@ const SOURCE_LABELS: Record<string, string> = {
   reddit_points_7d: "Reddit points (7 days)",
   reddit_mentions_7d: "Reddit mentions (7 days)",
   bluesky_mentions_7d: "Bluesky mentions (7 days)",
-  stackoverflow_questions_7d: "Stack Overflow questions (7 days)",
   producthunt_upvotes: "Product Hunt upvotes",
   docker_pulls_30d: "Docker Hub pulls",
   crates_downloads_90d: "crates.io downloads (90 days)",

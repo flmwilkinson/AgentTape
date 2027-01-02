@@ -44,7 +44,6 @@ const SIGNAL_PILLAR: Record<string, Pillar> = {
   npm_weekly: "adoption",
   pypi_monthly: "adoption",
   mcp_registry_listed: "adoption",
-  stackoverflow_questions_7d: "adoption",
   producthunt_upvotes: "adoption",
   docker_pulls_30d: "adoption",
   crates_downloads_90d: "adoption",

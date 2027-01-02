@@ -1,27 +1,32 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { formatDay } from "@/lib/as-of";
 import type { Leaders } from "@/lib/live-answers";
 
 // Shared UI for live ranking answers on /top/* and /sectors/*. See
 // lib/live-answers.ts for how the answers are computed.
 
 // One self-contained sentence naming the current leaders, recomputed
-// on every ISR refresh. No date: the page is the live source, not a
-// snapshot. It's the line search snippets and AI assistants quote.
+// on every ISR refresh. It's the line search snippets and AI assistants
+// quote, so it carries the date of the data: they prefer an answer they
+// can see is current.
 export function QuickAnswer({
   noun,
   leaders,
+  asOf,
   className = "mt-6",
 }: {
   noun: string;
-  leaders: Leaders;
+  leaders: Pick<Leaders, "top" | "mover">;
+  asOf: string | null;
   className?: string;
 }) {
   const [first, second, third] = leaders.top;
   if (!first) return null;
   return (
     <p className={`${className} max-w-2xl text-base leading-relaxed text-foreground md:text-lg`}>
-      Right now, the top-ranked {noun} on AgentTape are{" "}
+      {asOf ? `As of ${formatDay(asOf)}` : "Right now"}, the top-ranked {noun} on
+      AgentTape are{" "}
       <strong className="font-semibold">{first.name}</strong> (AgentScore {first.score})
       {second && (
         <>

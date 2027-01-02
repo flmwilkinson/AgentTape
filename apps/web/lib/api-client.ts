@@ -327,6 +327,8 @@ export type Tag = {
 // ---------------------------------------------------------- endpoints
 
 export const api = {
+  /** ``built_at`` is when the data being served was refreshed. */
+  ready: () => apiFetch<{ built_at?: string }>("/ready"),
   listAgents: (params: {
     q?: string;
     tag_kind?: string;

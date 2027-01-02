@@ -3,8 +3,8 @@ import { formatScore } from "@/lib/format";
 
 // Live answers for ranking pages (/top/*, /sectors/*).
 //
-// The rankings are live, so answers never carry a date or a hard-coded
-// winner: anything the data can answer ("best right now", "which are
+// The rankings are live, so answers never carry a hard-coded winner, and
+// the only date is the data's own (lib/as-of.ts): anything the data can answer ("best right now", "which are
 // open source", "what's gaining") is computed from the current members
 // on each render (5-minute ISR); anything it can't points at the live
 // charts and score breakdowns. Facts about scoring must match
@@ -34,6 +34,13 @@ export function rankByScore<T extends { score: AgentSummary["score"] }>(rows: T[
   );
 }
 
+export function topThree(ranked: Pick<AgentSummary, "name" | "score">[]): Leaders["top"] {
+  return ranked.slice(0, 3).map((a) => ({
+    name: a.name,
+    score: formatScore(a.score?.agent_score ?? null),
+  }));
+}
+
 export function computeLeaders(ranked: AgentSummary[], chartPath: string): Leaders {
   const mover = ranked
     .filter((a) => (a.score?.delta_24h ?? 0) > 0)
@@ -42,10 +49,7 @@ export function computeLeaders(ranked: AgentSummary[], chartPath: string): Leade
     a.tags.some((t) => t.kind === "license" && OSI_LICENSES.has(t.value)),
   );
   return {
-    top: ranked.slice(0, 3).map((a) => ({
-      name: a.name,
-      score: formatScore(a.score?.agent_score ?? null),
-    })),
+    top: topThree(ranked),
     mover: mover
       ? { name: mover.name, delta: (mover.score?.delta_24h ?? 0).toFixed(1) }
       : null,

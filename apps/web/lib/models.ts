@@ -67,6 +67,12 @@ export function blendedPrice(pricing: CatalogueEntry["pricing"]): number | null 
   return ((7 * cached + 2 * prompt + completion) / 10) * 1_000_000;
 }
 
+// Listed on the board by default: a model in its own right that
+// OpenRouter still serves.
+export function isMainModel(m: ModelRow): boolean {
+  return !m.variant && !m.retired;
+}
+
 // The price-quality frontier: models no model of equal-or-better
 // Quality undercuts on price. "Equal" allows ``tolerance`` points of
 // Quality, as the scorer does, so a model isn't called poor value next

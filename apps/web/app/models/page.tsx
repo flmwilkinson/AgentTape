@@ -1,5 +1,8 @@
 import { ModelsBoard } from "@/components/models-board";
-import { fetchAllModels, type ModelRow } from "@/lib/models";
+import { QuickAnswer } from "@/components/live-answers";
+import { scoresAsOf } from "@/lib/as-of";
+import { rankByScore, topThree } from "@/lib/live-answers";
+import { fetchAllModels, isMainModel, type ModelRow } from "@/lib/models";
 
 // The foundation-model board. The list is fetched here on the server
 // and cached, so visitors and crawlers get every model
@@ -20,5 +23,18 @@ export default async function ModelsPage() {
     // (it then fetches in the browser) rather than fail the deploy.
     if (!BUILD) throw e;
   }
-  return <ModelsBoard initial={initial} />;
+  const text = (initial ?? []).filter((r) => isMainModel(r) && r.output === "text");
+  return (
+    <ModelsBoard
+      initial={initial}
+      answer={
+        <QuickAnswer
+          noun="AI models"
+          leaders={{ top: topThree(rankByScore(text)), mover: null }}
+          asOf={await scoresAsOf()}
+          className="mt-3"
+        />
+      }
+    />
+  );
 }
